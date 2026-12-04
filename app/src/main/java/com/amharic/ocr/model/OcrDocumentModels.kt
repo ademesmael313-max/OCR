@@ -18,11 +18,10 @@ enum class ScriptType(
 }
 
 /**
- * Bundled & system-compatible Amharic (Ge'ez), Arabic (Naskh/Kufi-Sans), and English (Latin)
- * font families used for visual style matching, Compose review rendering, Word (.docx) styling,
- * and TrueType embedded PDF export.
- *
- * (Named `AmharicFontFamily` for Room/JSON backwards compatibility; supports all 3 scripts via `OcrFontFamily` alias.)
+ * Comprehensive bundled TrueType (`.ttf`) font catalog across **Amharic (Ge'ez)**,
+ * **Arabic (العربية)**, and **English (Latin)** — pre-installed inside both
+ * `app/src/main/assets/fonts/` (for Word `.docx` & TrueType PDF `.pdf` embedding)
+ * and `app/src/main/res/font/` (for live Jetpack Compose look-a-like rendering).
  */
 @Serializable
 enum class AmharicFontFamily(
@@ -37,21 +36,47 @@ enum class AmharicFontFamily(
     val samplePreviewText: String,
     val description: String
 ) {
-    // --- Amharic / Ge'ez Fonts ---
+    // =========================================================================
+    // 1. AMHARIC / GE'EZ BUNDLED FONTS (15 Families)
+    // =========================================================================
     ABYSSINICA_SIL(
-        displayName = "Abyssinica SIL (Amharic Classic / Washra)",
+        displayName = "Abyssinica SIL (Classic Book / SIL)",
         primaryScript = ScriptType.AMHARIC_GEEZ,
         docxFontName = "Abyssinica SIL",
         fallbackDocxFont = "Nyala",
         regularAssetPath = "fonts/AbyssinicaSIL-Regular.ttf",
-        boldAssetPath = "fonts/NotoSerifEthiopic-Bold.ttf",
+        boldAssetPath = "fonts/EthiopicWashRa-Bold.ttf",
         lightAssetPath = "fonts/AbyssinicaSIL-Regular.ttf",
         isSerif = true,
-        samplePreviewText = "ሰላም ለሁላችሁ ይሁን።",
-        description = "Traditional calligraphic Washra / classic Ethiopian book press style"
+        samplePreviewText = "ሰላም ለሁላችሁ ይሁን። የኢትዮጵያ መጻሕፍት።",
+        description = "SIL scholarly & classic Ethiopian book press serif"
+    ),
+    ETHIOPIC_WASHRA(
+        displayName = "Ethiopic WashRa (ዋሽራ — Traditional Bold Press)",
+        primaryScript = ScriptType.AMHARIC_GEEZ,
+        docxFontName = "Ethiopic WashRa SemiBold",
+        fallbackDocxFont = "Nyala",
+        regularAssetPath = "fonts/EthiopicWashRa-SemiBold.ttf",
+        boldAssetPath = "fonts/EthiopicWashRa-Bold.ttf",
+        lightAssetPath = "fonts/EthiopicWashRa-SemiBold.ttf",
+        isSerif = true,
+        samplePreviewText = "ምዕራፍ ፩፦ የጥበብ መጀመሪያ እግዚአብሔርን መፍራት ነው።",
+        description = "Authentic WashRa calligraphic headline & religious book typeface"
+    ),
+    GF_ZEMEN_UNICODE(
+        displayName = "GF Zemen Unicode (ዘመን — Classic Amharic Print)",
+        primaryScript = ScriptType.AMHARIC_GEEZ,
+        docxFontName = "GF Zemen Unicode",
+        fallbackDocxFont = "Nyala",
+        regularAssetPath = "fonts/GFZemenUnicode-Regular.ttf",
+        boldAssetPath = "fonts/NotoSerifEthiopic-Bold.ttf",
+        lightAssetPath = "fonts/GFZemenUnicode-Regular.ttf",
+        isSerif = true,
+        samplePreviewText = "አዲስ ዘመን ጋዜጣና የመጽሐፍ ኅትመት ፊደል።",
+        description = "Widely used Ethiopian newspaper, novel, and desktop publishing serif"
     ),
     NOTO_SERIF_ETHIOPIC(
-        displayName = "Noto Serif Ethiopic (Amharic Book Serif)",
+        displayName = "Noto Serif Ethiopic (Modern Book Serif / Nyala)",
         primaryScript = ScriptType.AMHARIC_GEEZ,
         docxFontName = "Noto Serif Ethiopic",
         fallbackDocxFont = "Nyala",
@@ -59,11 +84,11 @@ enum class AmharicFontFamily(
         boldAssetPath = "fonts/NotoSerifEthiopic-Bold.ttf",
         lightAssetPath = "fonts/NotoSerifEthiopic-Light.ttf",
         isSerif = true,
-        samplePreviewText = "የኢትዮጵያ ታሪክና ሥነ ጽሑፍ።",
-        description = "Crisp modulated serif matching Nyala & academic Amharic printed books"
+        samplePreviewText = "የኢትዮጵያ ታሪክና ሥነ ጽሑፍ ጥናት።",
+        description = "Crisp modulated serif matching Nyala & academic Amharic books"
     ),
     NOTO_SANS_ETHIOPIC(
-        displayName = "Noto Sans Ethiopic (Amharic Sans / Ebrima)",
+        displayName = "Noto Sans Ethiopic (Modern Sans / Ebrima)",
         primaryScript = ScriptType.AMHARIC_GEEZ,
         docxFontName = "Noto Sans Ethiopic",
         fallbackDocxFont = "Ebrima",
@@ -74,10 +99,132 @@ enum class AmharicFontFamily(
         samplePreviewText = "ዘመናዊ የአማርኛ ፊደል አጻጻፍ።",
         description = "Uniform monolinear stroke matching Ebrima & modern textbooks"
     ),
+    ETHIOPIC_LESSAN(
+        displayName = "Ethiopic Lessan (ልሳን — Clean Editorial Sans)",
+        primaryScript = ScriptType.AMHARIC_GEEZ,
+        docxFontName = "Ethiopic Lessan",
+        fallbackDocxFont = "Ebrima",
+        regularAssetPath = "fonts/EthiopicLessan-Regular.ttf",
+        boldAssetPath = "fonts/NotoSansEthiopic-Bold.ttf",
+        lightAssetPath = "fonts/EthiopicLessan-Light.ttf",
+        isSerif = false,
+        samplePreviewText = "ቀላልና ግልጽ የንባብ ፊደል ለዘመናዊ ሰነዶች።",
+        description = "Senamirmir clean humanist sans-serif with Light & Regular weights"
+    ),
+    WALDBA_JIRET(
+        displayName = "Waldba Jiret (ዋልድባ ጅረት — Calligraphic Book)",
+        primaryScript = ScriptType.AMHARIC_GEEZ,
+        docxFontName = "Waldba Jiret",
+        fallbackDocxFont = "Nyala",
+        regularAssetPath = "fonts/WaldbaJiret-Regular.ttf",
+        boldAssetPath = "fonts/EthiopicWashRa-Bold.ttf",
+        lightAssetPath = "fonts/WaldbaJiret-Regular.ttf",
+        isSerif = true,
+        samplePreviewText = "ዋልድባ ጅረት፦ ባህላዊ የብራናና የመጽሐፍ ቅርጽ።",
+        description = "Traditional Jiret slanted-pen Ethiopian book & manuscript style"
+    ),
+    BRANA_ETHIOPIC(
+        displayName = "Brana Regular (ብራና — Parchment Manuscript)",
+        primaryScript = ScriptType.AMHARIC_GEEZ,
+        docxFontName = "Brana",
+        fallbackDocxFont = "Nyala",
+        regularAssetPath = "fonts/Brana-Regular.ttf",
+        boldAssetPath = "fonts/EthiopicWashRa-Bold.ttf",
+        lightAssetPath = "fonts/Brana-Regular.ttf",
+        isSerif = true,
+        samplePreviewText = "የብራና መጻሕፍት ቅርስና ጥንታዊ ፊደላት።",
+        description = "Inspired by classical Ge'ez vellum/parchment codices"
+    ),
+    WALDBA_WOOKIANOS(
+        displayName = "Waldba Wookianos (ውቅያኖስ — Classic Display Serif)",
+        primaryScript = ScriptType.AMHARIC_GEEZ,
+        docxFontName = "Waldba Wookianos",
+        fallbackDocxFont = "Nyala",
+        regularAssetPath = "fonts/WaldbaWookianos-Regular.ttf",
+        boldAssetPath = "fonts/EthiopicWashRa-Bold.ttf",
+        lightAssetPath = "fonts/WaldbaWookianos-Regular.ttf",
+        isSerif = true,
+        samplePreviewText = "ውቅያኖስ የመጽሐፍ ርዕስና አንቀጽ ፊደል።",
+        description = "High-contrast Ethiopian book & chapter title serif"
+    ),
+    WALDBA_TINT(
+        displayName = "Waldba Tint (ጥንት — Heritage Press)",
+        primaryScript = ScriptType.AMHARIC_GEEZ,
+        docxFontName = "Waldba Tint",
+        fallbackDocxFont = "Nyala",
+        regularAssetPath = "fonts/WaldbaTint-Regular.ttf",
+        boldAssetPath = "fonts/NotoSerifEthiopic-Bold.ttf",
+        lightAssetPath = "fonts/WaldbaTint-Regular.ttf",
+        isSerif = true,
+        samplePreviewText = "ጥንታዊ የኅትመት ቤት ፊደል ቅርጽ።",
+        description = "Early 20th-century Addis Ababa letterpress book typography"
+    ),
+    WALDBA_FANTUWUA(
+        displayName = "Waldba Fantuwua (ፋንቱዋ — Artistic Book)",
+        primaryScript = ScriptType.AMHARIC_GEEZ,
+        docxFontName = "Waldba Fantuwua",
+        fallbackDocxFont = "Nyala",
+        regularAssetPath = "fonts/WaldbaFantuwua-Regular.ttf",
+        boldAssetPath = "fonts/EthiopicWashRa-Bold.ttf",
+        lightAssetPath = "fonts/WaldbaFantuwua-Regular.ttf",
+        isSerif = true,
+        samplePreviewText = "ፋንቱዋ የሥነ ጽሑፍና የግጥም መጽሐፍ ፊደል።",
+        description = "Distinctive flared literary & poetry book typeface"
+    ),
+    WALDBA_HIWUA(
+        displayName = "Waldba Hiwua (ሕይወት/ሂዋ — Rounded Scribal)",
+        primaryScript = ScriptType.AMHARIC_GEEZ,
+        docxFontName = "Waldba Hiwua",
+        fallbackDocxFont = "Nyala",
+        regularAssetPath = "fonts/WaldbaHiwua-Regular.ttf",
+        boldAssetPath = "fonts/NotoSerifEthiopic-Bold.ttf",
+        lightAssetPath = "fonts/WaldbaHiwua-Regular.ttf",
+        isSerif = true,
+        samplePreviewText = "ለስላሳ የእጅ ጽሑፍና የመጽሐፍ ፊደል።",
+        description = "Warm organic scribal style for narrative & cultural books"
+    ),
+    WALDBA_YEBSE(
+        displayName = "Waldba Yebse (የብሰ — Compact Print)",
+        primaryScript = ScriptType.AMHARIC_GEEZ,
+        docxFontName = "Waldba Yebse",
+        fallbackDocxFont = "Nyala",
+        regularAssetPath = "fonts/WaldbaYebse-Regular.ttf",
+        boldAssetPath = "fonts/NotoSerifEthiopic-Bold.ttf",
+        lightAssetPath = "fonts/WaldbaYebse-Regular.ttf",
+        isSerif = true,
+        samplePreviewText = "ለብዙ ገጽ መጻሕፍት ተስማሚ የሆነ ፊደል።",
+        description = "Space-efficient book serif ideal for multi-column & dense pages"
+    ),
+    WALDBA_ZELAN(
+        displayName = "Waldba Zelan (ዘላን — Modern Geometric)",
+        primaryScript = ScriptType.AMHARIC_GEEZ,
+        docxFontName = "Waldba Zelan",
+        fallbackDocxFont = "Ebrima",
+        regularAssetPath = "fonts/WaldbaZelan-Regular.ttf",
+        boldAssetPath = "fonts/NotoSansEthiopic-Bold.ttf",
+        lightAssetPath = "fonts/WaldbaZelan-Regular.ttf",
+        isSerif = false,
+        samplePreviewText = "ዘላን ዘመናዊና ንጹሕ የፊደል አቀራረብ።",
+        description = "Clean contemporary geometric Ethiopic style"
+    ),
+    HIBUR_MONO_ETHIOPIC(
+        displayName = "Hibur Mono (ኅቡር ሞኖ — Tabular / Typewriter)",
+        primaryScript = ScriptType.AMHARIC_GEEZ,
+        docxFontName = "Hibur Mono",
+        fallbackDocxFont = "Consolas",
+        regularAssetPath = "fonts/HiburMono-Regular.ttf",
+        boldAssetPath = "fonts/NotoSansEthiopic-Bold.ttf",
+        lightAssetPath = "fonts/HiburMono-Regular.ttf",
+        isSerif = false,
+        samplePreviewText = "ኅቡር ሞኖ 1234 — ለሰንጠረዥና ቴክኒካል ጽሑፍ።",
+        description = "Monospaced Ethiopic + Latin font for typewritten scans, tables & code"
+    ),
 
-    // --- Arabic (العربية) Fonts ---
+    // =========================================================================
+    // 2. ARABIC / العربية BUNDLED FONTS (4 Families)
+    // =========================================================================
     AMIRI_ARABIC(
-        displayName = "Amiri (Arabic Classic Naskh / أميري)",
+        displayName = "Amiri (أميري — Classical Bulaq Naskh)",
         primaryScript = ScriptType.ARABIC,
         docxFontName = "Amiri",
         fallbackDocxFont = "Traditional Arabic",
@@ -89,7 +236,7 @@ enum class AmharicFontFamily(
         description = "Classical Bulaq press Naskh typeface for traditional Arabic books & literature"
     ),
     NOTO_NASKH_ARABIC(
-        displayName = "Noto Naskh Arabic (Arabic Book Serif / نسخ)",
+        displayName = "Noto Naskh Arabic (نسخ — Editorial Book Serif)",
         primaryScript = ScriptType.ARABIC,
         docxFontName = "Noto Naskh Arabic",
         fallbackDocxFont = "Simplified Arabic",
@@ -101,7 +248,7 @@ enum class AmharicFontFamily(
         description = "Clear editorial Naskh serif matching Simplified Arabic & printed Arabic books"
     ),
     NOTO_SANS_ARABIC(
-        displayName = "Noto Sans Arabic (Arabic Modern Sans / حديث)",
+        displayName = "Noto Sans Arabic (حديث — Modern Clean Sans)",
         primaryScript = ScriptType.ARABIC,
         docxFontName = "Noto Sans Arabic",
         fallbackDocxFont = "Arial",
@@ -112,31 +259,81 @@ enum class AmharicFontFamily(
         samplePreviewText = "تصميم عربي عصري واضح وسهل القراءة.",
         description = "Clean low-contrast sans-serif matching modern Arabic textbooks & reports"
     ),
+    NOTO_KUFI_ARABIC(
+        displayName = "Noto Kufi Arabic (كوفي — Geometric Headings & Print)",
+        primaryScript = ScriptType.ARABIC,
+        docxFontName = "Noto Kufi Arabic",
+        fallbackDocxFont = "Tahoma",
+        regularAssetPath = "fonts/NotoKufiArabic-Regular.ttf",
+        boldAssetPath = "fonts/NotoKufiArabic-Bold.ttf",
+        lightAssetPath = "fonts/NotoKufiArabic-Regular.ttf",
+        isSerif = false,
+        samplePreviewText = "الخط الكوفي الهندسي للعناوين والكتب الحديثة.",
+        description = "Structured geometric Kufi style common in Arabic book titles, magazines & manuals"
+    ),
 
-    // --- English / Latin Fonts ---
+    // =========================================================================
+    // 3. ENGLISH / LATIN BUNDLED FONTS (5 Families)
+    // =========================================================================
+    TINOS_SERIF_LATIN(
+        displayName = "Tinos (Times New Roman Metric-Compatible Serif)",
+        primaryScript = ScriptType.ENGLISH_LATIN,
+        docxFontName = "Tinos",
+        fallbackDocxFont = "Times New Roman",
+        regularAssetPath = "fonts/Tinos-Regular.ttf",
+        boldAssetPath = "fonts/Tinos-Bold.ttf",
+        lightAssetPath = "fonts/Tinos-Regular.ttf",
+        isSerif = true,
+        samplePreviewText = "Chapter I: Metric-exact match for Times New Roman books.",
+        description = "Exact metric match for Times New Roman academic papers & classic English books"
+    ),
+    CRIMSON_TEXT_LATIN(
+        displayName = "Crimson Text (Garamond / Old-Style Book Serif)",
+        primaryScript = ScriptType.ENGLISH_LATIN,
+        docxFontName = "Crimson Text",
+        fallbackDocxFont = "Garamond",
+        regularAssetPath = "fonts/CrimsonText-Regular.ttf",
+        boldAssetPath = "fonts/CrimsonText-Bold.ttf",
+        lightAssetPath = "fonts/CrimsonText-Regular.ttf",
+        isSerif = true,
+        samplePreviewText = "Classical Garamond-inspired old-style literary book typography.",
+        description = "High-contrast old-style book press serif for novels, history & philosophy"
+    ),
     PT_SERIF_LATIN(
-        displayName = "PT Serif (English Book Serif / Times-style)",
+        displayName = "PT Serif (Transitional Georgia-style Book Serif)",
         primaryScript = ScriptType.ENGLISH_LATIN,
         docxFontName = "PT Serif",
-        fallbackDocxFont = "Times New Roman",
+        fallbackDocxFont = "Georgia",
         regularAssetPath = "fonts/PTSerif-Regular.ttf",
         boldAssetPath = "fonts/PTSerif-Bold.ttf",
         lightAssetPath = "fonts/PTSerif-Regular.ttf",
         isSerif = true,
-        samplePreviewText = "Chapter 1: Classical Book Typography & Layout.",
-        description = "Transitional academic & literary book serif matching Times / Georgia prints"
+        samplePreviewText = "Crisp transitional serif for textbooks and reference works.",
+        description = "Sturdy transitional serif matching Georgia & academic textbooks"
+    ),
+    LATO_SANS_LATIN(
+        displayName = "Lato (Modern Humanist Sans — Light / Regular / Bold)",
+        primaryScript = ScriptType.ENGLISH_LATIN,
+        docxFontName = "Lato",
+        fallbackDocxFont = "Calibri",
+        regularAssetPath = "fonts/Lato-Regular.ttf",
+        boldAssetPath = "fonts/Lato-Bold.ttf",
+        lightAssetPath = "fonts/Lato-Light.ttf",
+        isSerif = false,
+        samplePreviewText = "Clean modern sans-serif with Light, Regular, and Bold weights.",
+        description = "Warm contemporary sans-serif matching Calibri & modern English publications"
     ),
     PT_SANS_LATIN(
-        displayName = "PT Sans (English Clean Sans / Calibri-style)",
+        displayName = "PT Sans (Clean Technical & Manual Sans)",
         primaryScript = ScriptType.ENGLISH_LATIN,
         docxFontName = "PT Sans",
-        fallbackDocxFont = "Calibri",
+        fallbackDocxFont = "Arial",
         regularAssetPath = "fonts/PTSans-Regular.ttf",
         boldAssetPath = "fonts/PTSans-Bold.ttf",
         lightAssetPath = "fonts/PTSans-Regular.ttf",
         isSerif = false,
         samplePreviewText = "Modern Technical & Educational Document Layout.",
-        description = "Humanist sans-serif matching Calibri, Arial, and modern English manuals"
+        description = "Crisp sans-serif matching Arial & technical manuals"
     );
 
     fun assetPathForWeight(weight: StrokeWeight): String = when (weight) {
@@ -173,9 +370,6 @@ enum class BlockRole(val displayName: String) {
     HEADER_FOOTER("Page Header / Footer")
 }
 
-/**
- * Normalized [0f..1f] rectangle relative to the preprocessed page dimensions.
- */
 @Serializable
 data class NormalizedRect(
     val left: Float,
@@ -189,9 +383,6 @@ data class NormalizedRect(
     val centerY: Float get() = (top + bottom) * 0.5f
 }
 
-/**
- * Per-block detected typography & font characteristics across Amharic, English, and Arabic.
- */
 @Serializable
 data class DetectedFontStyle(
     val fontFamily: AmharicFontFamily = AmharicFontFamily.NOTO_SERIF_ETHIOPIC,
@@ -241,9 +432,6 @@ data class DocumentTextBlock(
     val lines: List<OcrLineElement> = emptyList()
 )
 
-/**
- * Represents a non-text embedded figure, illustration, diagram, or ornament detected on the page.
- */
 @Serializable
 data class EmbeddedFigureBlock(
     val id: String,
@@ -261,9 +449,6 @@ data class PageMarginsNormalized(
     val bottom: Float = 0.08f
 )
 
-/**
- * User-editable style override applied per page or across the entire book before export.
- */
 @Serializable
 data class PageStyleOverride(
     val fontFamilyOverride: AmharicFontFamily? = null,
@@ -274,9 +459,6 @@ data class PageStyleOverride(
     val lineSpacingOverride: Float? = null
 )
 
-/**
- * Complete structured layout, script/directionality profile, font profile, and editable text of a page.
- */
 @Serializable
 data class PageLayoutDocument(
     val pageIndex: Int,
@@ -308,9 +490,6 @@ data class PageLayoutDocument(
             }
         } ?: (base.estimatedFontSizePt * styleOverride.fontSizeScale)
 
-        // Only apply a font family override if its script matches the block's script, or if the user
-        // explicitly picked a font for the page's primary script; otherwise preserve script-safe font
-        // so e.g. an Arabic quote inside an Amharic book still renders with Arabic glyphs!
         val resolvedFamily = styleOverride.fontFamilyOverride?.let { userFont ->
             if (userFont.primaryScript == block.dominantScript || block.dominantScript == dominantScript) {
                 userFont
