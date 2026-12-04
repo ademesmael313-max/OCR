@@ -427,17 +427,25 @@ class FontAndLayoutAnalyzer {
 
         val matchedFamily = when (dominantScript) {
             ScriptType.AMHARIC_GEEZ -> when {
-                serifModulationScore >= 0.56f && strokeWeight != StrokeWeight.BOLD -> AmharicFontFamily.ABYSSINICA_SIL
-                serifModulationScore >= 0.38f -> AmharicFontFamily.NOTO_SERIF_ETHIOPIC
+                serifModulationScore >= 0.62f && strokeWeight == StrokeWeight.BOLD -> AmharicFontFamily.ETHIOPIC_WASHRA
+                serifModulationScore >= 0.60f && xHeightRatio < 0.72f -> AmharicFontFamily.WALDBA_JIRET
+                serifModulationScore >= 0.54f -> AmharicFontFamily.ABYSSINICA_SIL
+                serifModulationScore >= 0.45f -> AmharicFontFamily.GF_ZEMEN_UNICODE
+                serifModulationScore >= 0.37f -> AmharicFontFamily.NOTO_SERIF_ETHIOPIC
+                serifModulationScore >= 0.28f -> AmharicFontFamily.ETHIOPIC_LESSAN
                 else -> AmharicFontFamily.NOTO_SANS_ETHIOPIC
             }
             ScriptType.ARABIC -> when {
                 serifModulationScore >= 0.54f -> AmharicFontFamily.AMIRI_ARABIC
-                serifModulationScore >= 0.37f -> AmharicFontFamily.NOTO_NASKH_ARABIC
+                serifModulationScore >= 0.38f -> AmharicFontFamily.NOTO_NASKH_ARABIC
+                strokeWeight == StrokeWeight.BOLD && serifModulationScore < 0.32f -> AmharicFontFamily.NOTO_KUFI_ARABIC
                 else -> AmharicFontFamily.NOTO_SANS_ARABIC
             }
             ScriptType.ENGLISH_LATIN -> when {
-                serifModulationScore >= 0.40f -> AmharicFontFamily.PT_SERIF_LATIN
+                serifModulationScore >= 0.55f -> AmharicFontFamily.CRIMSON_TEXT_LATIN
+                serifModulationScore >= 0.43f -> AmharicFontFamily.TINOS_SERIF_LATIN
+                serifModulationScore >= 0.35f -> AmharicFontFamily.PT_SERIF_LATIN
+                strokeWeight == StrokeWeight.LIGHT -> AmharicFontFamily.LATO_SANS_LATIN
                 else -> AmharicFontFamily.PT_SANS_LATIN
             }
         }

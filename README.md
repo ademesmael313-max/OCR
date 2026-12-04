@@ -4,30 +4,48 @@ An offline-ready Android application (`minSdk = 29` / Android 10–15) built in 
 
 ---
 
-## 1. Supported Languages, Scripts & Bundled Fonts
+## 1. Bundled Offline Fonts & OCR Language Models (`41 .ttf Files` Across `24 Font Families`)
 
-All offline OCR LSTM models (`assets/tessdata/`) and TrueType font families (`assets/fonts/` & `res/font/`) are bundled directly inside the app:
+Every font and language model is pre-bundled offline inside both `app/src/main/assets/fonts/` (for `.docx` & TrueType `.pdf` embedding) and `app/src/main/res/font/` (for live Compose look-a-like rendering):
 
-| Script | Offline Tesseract Model | Bundled TrueType Fonts (Matched Automatically) | Direction & Punctuation |
-|---|---|---|---|
-| **Amharic (Ge'ez)** | `amh.traineddata` | `Abyssinica SIL` (Washra / Classic), `Noto Serif Ethiopic` (`Nyala` style), `Noto Sans Ethiopic` (`Ebrima` style) | LTR • `፡` `።` `፣` `፤` `፥` `፦` `፧` `፨` |
-| **Arabic (العربية)** | `ara.traineddata` | `Amiri` (Classic Bulaq Naskh), `Noto Naskh Arabic` (Book Serif), `Noto Sans Arabic` (Modern Sans) | **RTL BiDi** • `،` `؛` `؟` `ـ` `«` `»` |
-| **English (Latin)** | `eng.traineddata` | `PT Serif` (Times/Georgia Book Serif), `PT Sans` (Calibri/Arial Sans) | LTR • `—` `–` `“` `”` `…` |
+### Amharic / Ge'ez Bundled Typefaces (15 Families)
+1. **Abyssinica SIL** (`AbyssinicaSIL-Regular.ttf`) — Scholarly & classic Ethiopian book press serif
+2. **Ethiopic WashRa** (`EthiopicWashRa-SemiBold.ttf`, `EthiopicWashRa-Bold.ttf`) — Authentic WashRa traditional bold & headline press
+3. **GF Zemen Unicode** (`GFZemenUnicode-Regular.ttf`) — Classic Ethiopian newspaper, novel & publishing serif
+4. **Noto Serif Ethiopic** (`Light`, `Regular`, `Bold`) — Modern modulated book serif (`Nyala` equivalent)
+5. **Noto Sans Ethiopic** (`Light`, `Regular`, `Bold`) — Clean monolinear sans-serif (`Ebrima` equivalent)
+6. **Ethiopic Lessan** (`Light`, `Regular`) — Senamirmir editorial humanist sans-serif
+7. **Waldba Jiret** (`WaldbaJiret-Regular.ttf`) — Traditional Jiret slanted-pen calligraphic book typeface
+8. **Brana Regular** (`Brana-Regular.ttf`) — Parchment / vellum Ge'ez manuscript codex style
+9. **Waldba Wookianos** (`WaldbaWookianos-Regular.ttf`) — High-contrast Ethiopian display & chapter serif
+10. **Waldba Tint** (`WaldbaTint-Regular.ttf`) — Heritage Addis Ababa letterpress book serif
+11. **Waldba Fantuwua** (`WaldbaFantuwua-Regular.ttf`) — Flared literary & poetry book typeface
+12. **Waldba Hiwua** (`WaldbaHiwua-Regular.ttf`) — Warm organic scribal book font
+13. **Waldba Yebse** (`WaldbaYebse-Regular.ttf`) — Compact print serif for multi-column & dense pages
+14. **Waldba Zelan** (`WaldbaZelan-Regular.ttf`) — Contemporary geometric Ethiopic style
+15. **Hibur Mono** (`HiburMono-Regular.ttf`) — Monospaced Ethiopic + Latin font for typewritten scans & tables
 
-Users can choose any offline language mode before scanning (`amh+eng+ara` Auto Multi-Script, `amh+eng`, `ara+eng`, `amh+ara`, `amh`, `ara`, or `eng`).
+### Arabic / العربية Bundled Typefaces (4 Families — Full Presentation Forms-B & RTL Support)
+16. **Amiri** (`Regular`, `Bold`) — Classical Bulaq press Naskh (`Traditional Arabic` equivalent)
+17. **Noto Naskh Arabic** (`Regular`, `Bold`) — Clear editorial book Naskh (`Simplified Arabic` equivalent)
+18. **Noto Sans Arabic** (`Light`, `Regular`, `Bold`) — Modern low-contrast Arabic sans-serif (`Arial` equivalent)
+19. **Noto Kufi Arabic** (`Regular`, `Bold`) — Structured geometric Kufi for titles, magazines & modern manuals
+
+### English / Latin Bundled Typefaces (5 Families)
+20. **Tinos** (`Regular`, `Bold`) — Metric-exact match for `Times New Roman` books & academic papers
+21. **Crimson Text** (`Regular`, `Bold`) — Classical `Garamond` old-style literary book press serif
+22. **PT Serif** (`Regular`, `Bold`) — Sturdy transitional `Georgia`-style textbook serif
+23. **Lato** (`Light`, `Regular`, `Bold`) — Warm modern humanist sans (`Calibri` equivalent)
+24. **PT Sans** (`Regular`, `Bold`) — Crisp technical & manual sans-serif (`Arial` equivalent)
 
 ---
 
-## 2. Arabic RTL + Multi-Script Layout & Export Architecture
+## 2. Offline Tesseract LSTM Models (`app/src/main/assets/tessdata/`)
 
-- **Contextual Arabic PDF Shaping & BiDi Reordering (`ArabicPdfBiDiShaper.kt`):**
-  Resolves mandatory Lam-Alef ligatures (`لا`, `لأ`, `لإ`, `لآ`), contextual joining (`Isolated`, `Initial`, `Medial`, `Final` Presentation Forms-B), mirrored brackets (`(` $\leftrightarrow$ `)`), and right-to-left visual run ordering while preserving embedded English phrases and numbers (`2026`, `٠-٩`) in natural LTR order.
-- **Per-Run Multi-Script Font Switching (`PdfBookExporter.kt`):**
-  If a single line mixes Amharic, Arabic, and English words, the PDF exporter automatically switches across the embedded TrueType fonts per script run so no glyph is ever blank or dropped.
-- **RTL Word (`.docx`) Sections & Paragraphs (`DocxBookExporter.kt`):**
-  Emits OOXML `<w:bidi/>` on RTL sections (right-to-left multi-column ordering), `<w:bidi/>` on Arabic paragraphs, `<w:rtl/>` on Arabic runs, and embeds only the `.ttf` fonts used in the document.
-- **In-App BiDi Reviewer (`BookReviewAndExportScreen.kt`):**
-  Automatically switches `LayoutDirection.Rtl` / `TextDirection.ContentOrRtl` per paragraph block and provides a 3-tab punctuation quick-bar (**Amharic**, **Arabic**, **English**).
+- `amh.traineddata` — Amharic / Ge'ez script
+- `ara.traineddata` — Arabic / العربية script
+- `eng.traineddata` — English / Latin script
+- Selectable modes: `amh+eng+ara` (Auto Multi-Script), `amh+eng`, `ara+eng`, `amh+ara`, `amh`, `ara`, `eng`.
 
 ---
 

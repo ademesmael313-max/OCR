@@ -129,4 +129,22 @@ class EthiopicOcrPipelineUnitTest {
         assertEquals(StrokeWeight.BOLD, effectiveTitle.strokeWeight)
         assertTrue(effectiveTitle.estimatedFontSizePt > effectiveArabic.estimatedFontSizePt)
     }
+
+    @Test
+    fun bundledFontCatalogCoversAmharicArabicAndEnglishTypefaces() {
+        val allFamilies = AmharicFontFamily.entries
+        assertEquals(24, allFamilies.size)
+
+        val amharicFamilies = allFamilies.filter { it.primaryScript == ScriptType.AMHARIC_GEEZ }
+        val arabicFamilies = allFamilies.filter { it.primaryScript == ScriptType.ARABIC }
+        val englishFamilies = allFamilies.filter { it.primaryScript == ScriptType.ENGLISH_LATIN }
+
+        assertEquals(15, amharicFamilies.size)
+        assertEquals(4, arabicFamilies.size)
+        assertEquals(5, englishFamilies.size)
+
+        assertTrue(allFamilies.all { it.regularAssetPath.startsWith("fonts/") && it.regularAssetPath.endsWith(".ttf") })
+        assertTrue(allFamilies.all { it.boldAssetPath.startsWith("fonts/") && it.boldAssetPath.endsWith(".ttf") })
+        assertTrue(allFamilies.all { it.lightAssetPath.startsWith("fonts/") && it.lightAssetPath.endsWith(".ttf") })
+    }
 }
