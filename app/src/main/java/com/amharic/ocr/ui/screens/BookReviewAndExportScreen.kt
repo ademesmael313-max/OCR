@@ -26,7 +26,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AddAPhoto
@@ -67,6 +69,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -86,10 +89,13 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.amharic.ocr.data.local.BookPageEntity
@@ -101,6 +107,7 @@ import com.amharic.ocr.model.PageLayoutDocument
 import com.amharic.ocr.model.PageProcessingStatus
 import com.amharic.ocr.model.ParagraphAlignment
 import com.amharic.ocr.model.ProjectStatus
+import com.amharic.ocr.model.ScriptType
 import com.amharic.ocr.model.StrokeWeight
 import com.amharic.ocr.ui.ExportUiState
 import com.amharic.ocr.ui.WorkerLiveProgress
@@ -115,10 +122,13 @@ private enum class ReviewViewMode(val label: String) {
 }
 
 private val GEEZ_PUNCTUATION_BAR = listOf("፡", "።", "፣", "፤", "፥", "፦", "፧", "፨", "«", "»")
+private val ARABIC_PUNCTUATION_BAR = listOf("،", "؛", "؟", "ـ", "«", "»", "﴿", "﴾", "٪")
+private val ENGLISH_PUNCTUATION_BAR = listOf("—", "–", "“", "”", "‘", "’", "…", "•", "§")
 
 /**
- * Layer 4B: Multi-Page Book Queue, Side-by-Side Original vs. Recognized Amharic Editor,
- * Font/Style Override Controls, and Word (.docx) / PDF (.pdf) Export Screen.
+ * Layer 4B: Multi-Script Book Queue, Side-by-Side Original vs. Recognized Editor
+ * (Amharic LTR, English LTR, and Arabic RTL BiDi), Font/Style Override Controls,
+ * and Word (.docx) / PDF (.pdf) Export Screen.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -172,8 +182,9 @@ fun BookReviewAndExportScreen(
                             fontWeight = FontWeight.SemiBold
                         )
                         if (pages.isNotEmpty()) {
+                            val dirTag = if (currentLayout?.dominantScript?.isRightToLeft == true) "RTL" else "LTR"
                             Text(
-                                text = "Page ${safeIndex + 1} of ${pages.size} • ${currentLayout?.columnCount ?: 1} col",
+                                text = "Page ${safeIndex + 1} of ${pages.size} • ${currentLayout?.columnCount ?: 1} col ($dirTag)",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -210,7 +221,6 @@ fun BookReviewAndExportScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            // 1. Live Batch Queue Banner ("Processing page 12 of 84...") with Cancel / Resume button
             BatchQueueStatusBanner(
                 project = project,
                 workerProgress = workerProgress,
@@ -219,7 +229,6 @@ fun BookReviewAndExportScreen(
                 onResumeBatch = onResumeBatch
             )
 
-            // 2. Horizontal Page Queue Strip (supports 50–300+ pages smoothly via LazyRow)
             if (pages.size > 1) {
                 PageQueueStrip(
                     pages = pages,
@@ -228,7 +237,6 @@ fun BookReviewAndExportScreen(
                 )
             }
 
-            // 3. Detected Font & Confidence Metadata Bar + View Mode Switcher
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -262,7 +270,7 @@ fun BookReviewAndExportScreen(
                         )
 
                         Text(
-                            text = "Conf: ${currentLayout.meanConfidence.roundToInt()}%",
+                            text = "${currentLayout.dominantScript.displayName} • ${currentLayout.meanConfidence.roundToInt()}%",
                             style = MaterialTheme.typography.labelSmall,
                             color = if (currentLayout.meanConfidence >= 72f) {
                                 MaterialTheme.colorScheme.primary
@@ -315,7 +323,6 @@ fun BookReviewAndExportScreen(
 
             HorizontalDivider()
 
-            // 4. Main Workspace: Side-by-Side / Top-Bottom Split View, Scan Overlay, or Editor
             val isWideTabletOrLandscape = LocalConfiguration.current.screenWidthDp >= 640
 
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -336,7 +343,7 @@ fun BookReviewAndExportScreen(
                             CircularProgressIndicator()
                             Spacer(Modifier.height(14.dp))
                             Text(
-                                text = "Recognizing Amharic fidels & page layout for Page ${safeIndex + 1}...",
+                                text = "Recognizing text, script direction & font style for Page ${safeIndex + 1}...",
                                 style = MaterialTheme.typography.bodyMedium
                             )
                         }
@@ -349,7 +356,7 @@ fun BookReviewAndExportScreen(
                         )
                     }
                     viewMode == ReviewViewMode.RECONSTRUCTED_EDITOR -> {
-                        ReconstructedAmharicEditorPane(
+                        ReconstructedMultiScriptEditorPane(
                             modifier = Modifier.fillMaxSize(),
                             page = currentPage,
                             layout = currentLayout,
@@ -365,7 +372,7 @@ fun BookReviewAndExportScreen(
                                     page = currentPage,
                                     layout = currentLayout
                                 )
-                                ReconstructedAmharicEditorPane(
+                                ReconstructedMultiScriptEditorPane(
                                     modifier = Modifier.weight(1f).fillMaxHeight(),
                                     page = currentPage,
                                     layout = currentLayout,
@@ -381,7 +388,7 @@ fun BookReviewAndExportScreen(
                                     layout = currentLayout
                                 )
                                 HorizontalDivider(thickness = 2.dp)
-                                ReconstructedAmharicEditorPane(
+                                ReconstructedMultiScriptEditorPane(
                                     modifier = Modifier.weight(0.58f).fillMaxWidth(),
                                     page = currentPage,
                                     layout = currentLayout,
@@ -411,7 +418,7 @@ fun BookReviewAndExportScreen(
     if (showExportSheet) {
         ModalBottomSheet(onDismissRequest = { showExportSheet = false }) {
             ExportOptionsBottomSheet(
-                projectTitle = project?.title ?: "Amharic Book",
+                projectTitle = project?.title ?: "Scanned Book",
                 completedPagesCount = pages.count {
                     it.status == PageProcessingStatus.COMPLETED || it.status == PageProcessingStatus.EDITED
                 },
@@ -588,10 +595,6 @@ private fun PageQueueStrip(
     }
 }
 
-/**
- * Pinch-to-zoom deskewed scan viewer with overlaid recognized paragraph & figure bounding boxes.
- * Recycles loaded display Bitmap via DisposableEffect when switching pages to prevent OOM on 300-page books.
- */
 @Composable
 private fun OriginalScanWithBoundingBoxesPane(
     modifier: Modifier,
@@ -608,9 +611,7 @@ private fun OriginalScanWithBoundingBoxesPane(
     }
 
     DisposableEffect(pageBitmap) {
-        onDispose {
-            // Let Compose finish drawing frame before GC; explicit nulling avoids holding pages in cache
-        }
+        onDispose {}
     }
 
     var scale by remember(page.id) { mutableFloatStateOf(1f) }
@@ -678,8 +679,13 @@ private fun OriginalScanWithBoundingBoxesPane(
                         }
 
                         layout.textBlocks.forEach { blk ->
+                            val boxColor = when (blk.dominantScript) {
+                                ScriptType.ARABIC -> Color(0xAA3498DB)
+                                ScriptType.ENGLISH_LATIN -> Color(0xAA9B59B6)
+                                ScriptType.AMHARIC_GEEZ -> Color(0xAA17B978)
+                            }
                             drawRect(
-                                color = Color(0xAA17B978),
+                                color = boxColor,
                                 topLeft = Offset(
                                     padLeft + blk.bbox.left * drawW,
                                     padTop + blk.bbox.top * drawH
@@ -726,12 +732,12 @@ private fun OriginalScanWithBoundingBoxesPane(
 }
 
 /**
- * Interactive Amharic Look-a-Like Reconstructed Reviewer & Editor.
- * Renders every recognized heading & paragraph in its matched bundled Ethiopic font, stroke weight,
- * point size, and alignment—plus quick Ge'ez punctuation insertion (`፡`, `።`, `፣`, `፤`, `፥`, `፦`).
+ * Interactive Multi-Script Look-a-Like Reconstructed Reviewer & Editor.
+ * Supports Amharic (LTR), English (LTR), and Arabic (RTL BiDi) with automatic paragraph direction,
+ * script-matched fonts, and quick punctuation bars (`፡ ። ፣ ፤` / `، ؛ ؟` / `— “ ”`).
  */
 @Composable
-private fun ReconstructedAmharicEditorPane(
+private fun ReconstructedMultiScriptEditorPane(
     modifier: Modifier,
     page: BookPageEntity,
     layout: PageLayoutDocument?,
@@ -744,9 +750,12 @@ private fun ReconstructedAmharicEditorPane(
         mutableStateOf(layout?.fullPlainText() ?: "")
     }
 
+    val pageDominantScript = layout?.dominantScript ?: ScriptType.AMHARIC_GEEZ
+    val isPageRtl = pageDominantScript.isRightToLeft
+
     Column(
         modifier = modifier
-            .background(Color(0xFFFCFBF7)) // Subtle warm book-paper tone for comfortable Amharic proofreading
+            .background(Color(0xFFFCFBF7))
     ) {
         Row(
             modifier = Modifier
@@ -756,7 +765,7 @@ private fun ReconstructedAmharicEditorPane(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = if (fullPageEditMode) "Full Page Plain Editor" else "Tap any paragraph to edit fidels",
+                text = if (fullPageEditMode) "Full Page Multi-Script Editor" else "Tap any paragraph to edit text",
                 style = MaterialTheme.typography.labelSmall,
                 color = Color(0xFF4B4E49)
             )
@@ -779,7 +788,8 @@ private fun ReconstructedAmharicEditorPane(
                     .fillMaxSize()
                     .padding(horizontal = 12.dp, vertical = 4.dp)
             ) {
-                GeezPunctuationQuickBar(
+                MultiScriptPunctuationQuickBar(
+                    initialScript = pageDominantScript,
                     onInsertSymbol = { sym -> fullPageDraft += sym }
                 )
                 Spacer(Modifier.height(6.dp))
@@ -787,19 +797,24 @@ private fun ReconstructedAmharicEditorPane(
                     ?: layout?.dominantFontStyle?.fontFamily
                     ?: AmharicFontFamily.NOTO_SERIF_ETHIOPIC).toComposeFontFamily()
 
-                OutlinedTextField(
-                    value = fullPageDraft,
-                    onValueChange = { fullPageDraft = it },
-                    textStyle = TextStyle(
-                        fontFamily = fontFam,
-                        fontSize = 16.sp,
-                        lineHeight = 24.sp,
-                        color = Color(0xFF191A18)
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                )
+                CompositionLocalProvider(
+                    LocalLayoutDirection provides if (isPageRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
+                ) {
+                    OutlinedTextField(
+                        value = fullPageDraft,
+                        onValueChange = { fullPageDraft = it },
+                        textStyle = TextStyle(
+                            fontFamily = fontFam,
+                            fontSize = 16.sp,
+                            lineHeight = 25.sp,
+                            textDirection = if (isPageRtl) TextDirection.ContentOrRtl else TextDirection.ContentOrLtr,
+                            color = Color(0xFF191A18)
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    )
+                }
                 Spacer(Modifier.height(8.dp))
                 Button(
                     onClick = {
@@ -818,7 +833,7 @@ private fun ReconstructedAmharicEditorPane(
             Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        text = "No Amharic or English text blocks detected on this page.",
+                        text = "No Amharic, English, or Arabic text blocks detected on this page.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = Color(0xFF555555)
                     )
@@ -868,17 +883,18 @@ private fun EditableLookalikeBlockCard(
     val effectiveAlign = layout.effectiveBlockAlignment(block)
     val composeFont = effectiveStyle.fontFamily.toComposeFontFamily()
     val composeWeight = effectiveStyle.strokeWeight.toComposeFontWeight()
+    val isRtl = block.isRtl || block.dominantScript == ScriptType.ARABIC
 
     val composeTextAlign = when (effectiveAlign) {
-        ParagraphAlignment.LEFT -> TextAlign.Start
+        ParagraphAlignment.LEFT -> TextAlign.Left
         ParagraphAlignment.CENTER -> TextAlign.Center
-        ParagraphAlignment.RIGHT -> TextAlign.End
+        ParagraphAlignment.RIGHT -> TextAlign.Right
         ParagraphAlignment.JUSTIFIED -> TextAlign.Justify
     }
 
     val fontSizeSp = effectiveStyle.estimatedFontSizePt.coerceIn(10f, 28f).sp
     val lineHeightSp = (effectiveStyle.estimatedFontSizePt * effectiveStyle.lineSpacingMultiplier)
-        .coerceIn(14f, 40f).sp
+        .coerceIn(14f, 42f).sp
 
     if (!isEditing) {
         Column(
@@ -891,8 +907,9 @@ private fun EditableLookalikeBlockCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
+                val dirLabel = if (isRtl) "RTL" else "LTR"
                 Text(
-                    text = "${block.role.displayName} • Col ${block.columnIndex + 1}",
+                    text = "${block.role.displayName} • Col ${block.columnIndex + 1} • ${block.dominantScript.displayName} ($dirLabel)",
                     style = MaterialTheme.typography.labelSmall,
                     color = Color(0xFF757972)
                 )
@@ -905,16 +922,23 @@ private fun EditableLookalikeBlockCard(
                 }
             }
             Spacer(Modifier.height(2.dp))
-            Text(
-                text = block.text,
-                fontFamily = composeFont,
-                fontWeight = composeWeight,
-                fontSize = fontSizeSp,
-                lineHeight = lineHeightSp,
-                textAlign = composeTextAlign,
-                color = Color(0xFF151614),
-                modifier = Modifier.fillMaxWidth()
-            )
+            CompositionLocalProvider(
+                LocalLayoutDirection provides if (isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
+            ) {
+                Text(
+                    text = block.text,
+                    fontFamily = composeFont,
+                    fontWeight = composeWeight,
+                    fontSize = fontSizeSp,
+                    lineHeight = lineHeightSp,
+                    textAlign = composeTextAlign,
+                    style = TextStyle(
+                        textDirection = if (isRtl) TextDirection.ContentOrRtl else TextDirection.ContentOrLtr
+                    ),
+                    color = Color(0xFF151614),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
     } else {
         var draft by remember(block.id, block.text) { mutableStateOf(block.text) }
@@ -930,21 +954,27 @@ private fun EditableLookalikeBlockCard(
                     fontWeight = FontWeight.SemiBold
                 )
                 Spacer(Modifier.height(6.dp))
-                GeezPunctuationQuickBar(
+                MultiScriptPunctuationQuickBar(
+                    initialScript = block.dominantScript,
                     onInsertSymbol = { sym -> draft += sym }
                 )
                 Spacer(Modifier.height(6.dp))
-                OutlinedTextField(
-                    value = draft,
-                    onValueChange = { draft = it },
-                    textStyle = TextStyle(
-                        fontFamily = composeFont,
-                        fontWeight = composeWeight,
-                        fontSize = 16.sp,
-                        lineHeight = 24.sp
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
+                CompositionLocalProvider(
+                    LocalLayoutDirection provides if (isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
+                ) {
+                    OutlinedTextField(
+                        value = draft,
+                        onValueChange = { draft = it },
+                        textStyle = TextStyle(
+                            fontFamily = composeFont,
+                            fontWeight = composeWeight,
+                            fontSize = 16.sp,
+                            lineHeight = 25.sp,
+                            textDirection = if (isRtl) TextDirection.ContentOrRtl else TextDirection.ContentOrLtr
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
                 Spacer(Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -966,21 +996,50 @@ private fun EditableLookalikeBlockCard(
 }
 
 @Composable
-private fun GeezPunctuationQuickBar(onInsertSymbol: (String) -> Unit) {
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        items(GEEZ_PUNCTUATION_BAR) { sym ->
-            Surface(
-                shape = RoundedCornerShape(6.dp),
-                color = Color(0xFFE8EFEA),
-                modifier = Modifier.clickable { onInsertSymbol(sym) }
-            ) {
-                Text(
-                    text = sym,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFF0F4C3A),
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                )
+private fun MultiScriptPunctuationQuickBar(
+    initialScript: ScriptType,
+    onInsertSymbol: (String) -> Unit
+) {
+    var selectedTab by remember(initialScript) { mutableStateOf(initialScript) }
+    val symbols = when (selectedTab) {
+        ScriptType.AMHARIC_GEEZ -> GEEZ_PUNCTUATION_BAR
+        ScriptType.ARABIC -> ARABIC_PUNCTUATION_BAR
+        ScriptType.ENGLISH_LATIN -> ENGLISH_PUNCTUATION_BAR
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            ScriptType.entries.forEach { script ->
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = if (selectedTab == script) Color(0xFF0F4C3A) else Color(0xFFE5EAE7),
+                    modifier = Modifier.clickable { selectedTab = script }
+                ) {
+                    Text(
+                        text = script.displayName,
+                        fontSize = 11.sp,
+                        color = if (selectedTab == script) Color.White else Color(0xFF1F2421),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+        }
+
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(symbols) { sym ->
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = Color(0xFFE8EFEA),
+                    modifier = Modifier.clickable { onInsertSymbol(sym) }
+                ) {
+                    Text(
+                        text = sym,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF0F4C3A),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
             }
         }
     }
@@ -1002,6 +1061,9 @@ private fun FontAndStyleOverrideBottomSheet(
     var selectedFamily by remember {
         mutableStateOf(layout.styleOverride.fontFamilyOverride ?: layout.dominantFontStyle.fontFamily)
     }
+    var scriptFilter by remember {
+        mutableStateOf(selectedFamily.primaryScript)
+    }
     var selectedWeight by remember {
         mutableStateOf(layout.styleOverride.strokeWeightOverride ?: layout.dominantFontStyle.strokeWeight)
     }
@@ -1022,6 +1084,7 @@ private fun FontAndStyleOverrideBottomSheet(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -1031,42 +1094,65 @@ private fun FontAndStyleOverrideBottomSheet(
             fontWeight = FontWeight.Bold
         )
         Text(
-            text = "Auto-detected: ${layout.dominantFontStyle.fontFamily.docxFontName} (${layout.dominantFontStyle.strokeWeight.displayName}, ${layout.dominantFontStyle.estimatedFontSizePt}pt). Adjust below if needed before Word/PDF export:",
+            text = "Auto-detected (${layout.dominantScript.displayName}): ${layout.dominantFontStyle.fontFamily.docxFontName} (${layout.dominantFontStyle.strokeWeight.displayName}, ${layout.dominantFontStyle.estimatedFontSizePt}pt).",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
-        Text("Amharic / Ge'ez Font Family", style = MaterialTheme.typography.labelLarge)
+        Text("Script Font Category", style = MaterialTheme.typography.labelLarge)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ScriptType.entries.forEach { script ->
+                FilterChip(
+                    selected = scriptFilter == script,
+                    onClick = { scriptFilter = script },
+                    label = { Text(script.displayName) }
+                )
+            }
+        }
+
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            AmharicFontFamily.entries.forEach { family ->
-                val isSelected = selectedFamily == family
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { selectedFamily = family },
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (isSelected) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+            AmharicFontFamily.entries
+                .filter { it.primaryScript == scriptFilter }
+                .forEach { family ->
+                    val isSelected = selectedFamily == family
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { selectedFamily = family },
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (isSelected) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                            }
+                        )
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            Text(
+                                text = family.displayName,
+                                fontWeight = FontWeight.SemiBold,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            Text(
+                                text = family.samplePreviewText,
+                                fontFamily = family.toComposeFontFamily(),
+                                style = TextStyle(
+                                    fontSize = 15.sp,
+                                    textDirection = if (family.primaryScript.isRightToLeft) {
+                                        TextDirection.ContentOrRtl
+                                    } else {
+                                        TextDirection.ContentOrLtr
+                                    }
+                                )
+                            )
+                            Text(
+                                text = family.description,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
-                    )
-                ) {
-                    Column(modifier = Modifier.padding(10.dp)) {
-                        Text(
-                            text = "${family.displayName} — ሰላም ለሁላችሁ ይሁን።",
-                            fontFamily = family.toComposeFontFamily(),
-                            fontWeight = FontWeight.SemiBold,
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        Text(
-                            text = family.description,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
                 }
-            }
         }
 
         Text("Stroke Weight", style = MaterialTheme.typography.labelLarge)
@@ -1199,11 +1285,11 @@ private fun ExportOptionsBottomSheet(
                     )
                     val desc = when (fmt) {
                         ExportFormat.DOCX ->
-                            "Editable Microsoft Word document with embedded TrueType Amharic fonts, headings, columns, figures, and page breaks."
+                            "Editable Microsoft Word document with embedded TrueType fonts (Amharic, Arabic RTL BiDi, English), headings, columns, figures, and page breaks."
                         ExportFormat.PDF_RECONSTRUCTED ->
-                            "Clean, selectable, copyable PDF mirroring the original book's typography, columns, alignment, and matched Amharic font."
+                            "Clean, selectable, copyable PDF mirroring the original book's typography, Arabic cursive shaping & RTL/LTR layout, columns, and matched fonts."
                         ExportFormat.PDF_SANDWICH_HYBRID ->
-                            "Archival PDF preserving the exact deskewed scan image with an aligned selectable Unicode Amharic text layer."
+                            "Archival PDF preserving the exact deskewed scan image with an aligned selectable Unicode text layer."
                     }
                     Text(
                         text = desc,

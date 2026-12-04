@@ -122,7 +122,7 @@ fun CameraBookScannerScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Scan Amharic Book Page") },
+                title = { Text("Scan Book Page (Amharic • English • Arabic)") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")

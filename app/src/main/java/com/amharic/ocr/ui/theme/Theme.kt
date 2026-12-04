@@ -13,6 +13,7 @@ import com.amharic.ocr.R
 import com.amharic.ocr.model.AmharicFontFamily
 import com.amharic.ocr.model.StrokeWeight
 
+// Amharic / Ge'ez Compose Font Families
 val AbyssinicaComposeFont = FontFamily(
     Font(R.font.abyssinica_sil_regular, FontWeight.Normal),
     Font(R.font.noto_serif_ethiopic_bold, FontWeight.Bold)
@@ -30,10 +31,47 @@ val NotoSansEthiopicComposeFont = FontFamily(
     Font(R.font.noto_sans_ethiopic_bold, FontWeight.Bold)
 )
 
+// Arabic (العربية) Compose Font Families
+val AmiriArabicComposeFont = FontFamily(
+    Font(R.font.amiri_regular, FontWeight.Light),
+    Font(R.font.amiri_regular, FontWeight.Normal),
+    Font(R.font.amiri_bold, FontWeight.Bold)
+)
+
+val NotoNaskhArabicComposeFont = FontFamily(
+    Font(R.font.noto_naskh_arabic_regular, FontWeight.Light),
+    Font(R.font.noto_naskh_arabic_regular, FontWeight.Normal),
+    Font(R.font.noto_naskh_arabic_bold, FontWeight.Bold)
+)
+
+val NotoSansArabicComposeFont = FontFamily(
+    Font(R.font.noto_sans_arabic_light, FontWeight.Light),
+    Font(R.font.noto_sans_arabic_regular, FontWeight.Normal),
+    Font(R.font.noto_sans_arabic_bold, FontWeight.Bold)
+)
+
+// English / Latin Compose Font Families
+val PtSerifLatinComposeFont = FontFamily(
+    Font(R.font.pt_serif_regular, FontWeight.Light),
+    Font(R.font.pt_serif_regular, FontWeight.Normal),
+    Font(R.font.pt_serif_bold, FontWeight.Bold)
+)
+
+val PtSansLatinComposeFont = FontFamily(
+    Font(R.font.pt_sans_regular, FontWeight.Light),
+    Font(R.font.pt_sans_regular, FontWeight.Normal),
+    Font(R.font.pt_sans_bold, FontWeight.Bold)
+)
+
 fun AmharicFontFamily.toComposeFontFamily(): FontFamily = when (this) {
     AmharicFontFamily.ABYSSINICA_SIL -> AbyssinicaComposeFont
     AmharicFontFamily.NOTO_SERIF_ETHIOPIC -> NotoSerifEthiopicComposeFont
     AmharicFontFamily.NOTO_SANS_ETHIOPIC -> NotoSansEthiopicComposeFont
+    AmharicFontFamily.AMIRI_ARABIC -> AmiriArabicComposeFont
+    AmharicFontFamily.NOTO_NASKH_ARABIC -> NotoNaskhArabicComposeFont
+    AmharicFontFamily.NOTO_SANS_ARABIC -> NotoSansArabicComposeFont
+    AmharicFontFamily.PT_SERIF_LATIN -> PtSerifLatinComposeFont
+    AmharicFontFamily.PT_SANS_LATIN -> PtSansLatinComposeFont
 }
 
 fun StrokeWeight.toComposeFontWeight(): FontWeight = when (this) {

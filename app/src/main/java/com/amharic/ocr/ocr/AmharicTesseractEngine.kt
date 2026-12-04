@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Rect
 import com.amharic.ocr.ingestion.PreprocessedPageResult
 import com.amharic.ocr.model.OcrAppError
+import com.amharic.ocr.model.OcrLanguageMode
 import com.amharic.ocr.model.PageLayoutDocument
 import com.googlecode.tesseract.android.TessBaseAPI
 import com.googlecode.tesseract.android.TessBaseAPI.PageIteratorLevel
@@ -14,15 +15,14 @@ import java.io.File
 import java.io.FileOutputStream
 
 /**
- * Layer 2: Offline Amharic + Mixed English OCR Engine (Tesseract 5.5.1 LSTM OpenMP)
+ * Layer 2: Offline Multi-Script OCR Engine — Amharic (Ge'ez) + English (Latin) + Arabic (العربية)
  *
- * - Extracts bundled `amh.traineddata` and `eng.traineddata` from APK assets into private Scoped
- *   Storage (`context.filesDir/tesseract/tessdata`) on first launch.
- * - Initializes `TessBaseAPI` once per batch with `"amh+eng"` (or `"amh"`) in `OEM_LSTM_ONLY` mode
- *   and `PSM_AUTO` automatic multi-column page layout segmentation.
- * - Walks Tesseract's hierarchical `ResultIterator` (`RIL_PARA` -> `RIL_TEXTLINE` -> `RIL_WORD`)
- *   to extract exact word/line/paragraph bounding boxes, confidences, and non-text image regions.
- * - Passes the structured recognition output + binarized glyph bitmap into [FontAndLayoutAnalyzer].
+ * - Extracts bundled `amh.traineddata`, `eng.traineddata`, and `ara.traineddata` from APK assets
+ *   into private Scoped Storage (`context.filesDir/tesseract/tessdata`) on first launch.
+ * - Initializes `TessBaseAPI` with any [OcrLanguageMode] (`amh+eng+ara`, `amh+eng`, `ara+eng`,
+ *   `amh`, `ara`, `eng`) in `OEM_LSTM_ONLY` mode and `PSM_AUTO` layout segmentation.
+ * - Note: Tesseract's `PageIterator.next(RIL_WORD)` automatically iterates Arabic RTL lines in
+ *   logical reading order when `ara` is loaded!
  */
 class AmharicTesseractEngine(
     private val context: Context,
@@ -39,8 +39,8 @@ class AmharicTesseractEngine(
     val currentWordProgressPercent: Int get() = lastWordProgressPercent
 
     /**
-     * Copies `amh.traineddata` and `eng.traineddata` from `assets/tessdata` into internal storage
-     * if missing or truncated. Safe to call repeatedly.
+     * Copies `amh.traineddata`, `eng.traineddata`, and `ara.traineddata` from `assets/tessdata`
+     * into internal storage if missing or truncated.
      */
     fun ensureLanguageModelsInstalled(): File {
         val rootDir = File(context.filesDir, "tesseract")
@@ -49,7 +49,7 @@ class AmharicTesseractEngine(
             tessdataDir.mkdirs()
         }
 
-        val requiredModels = listOf("amh.traineddata", "eng.traineddata")
+        val requiredModels = listOf("amh.traineddata", "eng.traineddata", "ara.traineddata")
         for (modelName in requiredModels) {
             val destFile = File(tessdataDir, modelName)
             if (!destFile.exists() || destFile.length() < 100_000L) {
@@ -70,25 +70,22 @@ class AmharicTesseractEngine(
         return rootDir
     }
 
-    /**
-     * Requests immediate native cancellation if a page recognition is currently in progress.
-     */
     fun requestStopCurrentPage() {
         runCatching { tessApi?.stop() }
     }
 
     /**
-     * Runs Amharic + English OCR and full visual layout/font style analysis on a preprocessed page.
+     * Runs Amharic / English / Arabic OCR and full visual layout/font style analysis on a preprocessed page.
      */
     suspend fun recognizeAndAnalyzePage(
         preprocessed: PreprocessedPageResult,
         pageIndex: Int,
-        includeEnglish: Boolean,
+        languageMode: OcrLanguageMode = OcrLanguageMode.ALL_THREE_MIXED,
         figuresOutputDir: File,
         onIntraPageProgress: ((Int) -> Unit)? = null
     ): PageLayoutDocument = engineMutex.withLock {
         val dataRoot = ensureLanguageModelsInstalled()
-        val langSpec = if (includeEnglish) "amh+eng" else "amh"
+        val langSpec = languageMode.tesseractSpec
 
         val api = getOrInitApi(dataRoot.absolutePath, langSpec, onIntraPageProgress)
 
@@ -100,16 +97,14 @@ class AmharicTesseractEngine(
         try {
             lastWordProgressPercent = 0
             api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_AUTO)
-            // Preserve inter-word spaces & Ethiopic wordspaces accurately
             api.setVariable("preserve_interword_spaces", "1")
 
             api.setImage(binaryBitmap)
 
-            // Trigger full recognition pass (getUTF8Text populates ResultIterator)
             val fallbackFullText = api.utF8Text ?: ""
             val meanConfidence = api.meanConfidence().toFloat()
 
-            val nonTextRects = extractCandidateNonTextRegions(api, fallbackFullText, binaryBitmap.width, binaryBitmap.height)
+            val nonTextRects = extractCandidateNonTextRegions(api, binaryBitmap.width, binaryBitmap.height)
             val rawBlocks = extractStructuredBlocks(api, fallbackFullText, binaryBitmap.width, binaryBitmap.height)
 
             api.clear()
@@ -171,10 +166,6 @@ class AmharicTesseractEngine(
         return newApi
     }
 
-    /**
-     * Walks Tesseract's `ResultIterator` at `RIL_WORD` level while tracking `RIL_PARA` and
-     * `RIL_TEXTLINE` boundaries so every paragraph, line, and word carries exact pixel coordinates.
-     */
     private fun extractStructuredBlocks(
         api: TessBaseAPI,
         fallbackFullText: String,
@@ -198,7 +189,7 @@ class AmharicTesseractEngine(
 
             fun flushLine() {
                 if (currentLineWords.isNotEmpty() && currentLineRect != null) {
-                    val joinedLine = joinWordsWithEthiopicSpacing(currentLineWords)
+                    val joinedLine = joinWordsMultiScriptSpacing(currentLineWords)
                     val avgConf = currentLineConfSum / currentLineWords.size
                     currentLines.add(
                         RawOcrLine(
@@ -293,13 +284,8 @@ class AmharicTesseractEngine(
         return blocks
     }
 
-    /**
-     * Inspects `api.regions` (Leptonica `Pixa` layout regions) to find large graphical / figure boxes
-     * that are not covered by recognized text blocks.
-     */
     private fun extractCandidateNonTextRegions(
         api: TessBaseAPI,
-        fullText: String,
         pageW: Int,
         pageH: Int
     ): List<Rect> {
@@ -320,7 +306,7 @@ class AmharicTesseractEngine(
         return rects
     }
 
-    private fun joinWordsWithEthiopicSpacing(words: List<RawOcrWord>): String {
+    private fun joinWordsMultiScriptSpacing(words: List<RawOcrWord>): String {
         if (words.isEmpty()) return ""
         val sb = StringBuilder()
         for (i in words.indices) {
@@ -329,8 +315,9 @@ class AmharicTesseractEngine(
             if (sb.isNotEmpty()) {
                 val prevChar = sb.last()
                 val firstChar = w.first()
-                // Avoid double spaces around Ethiopic wordspace `፡` when a book uses explicit `፡`
-                if (prevChar != '፡' && firstChar != '፡' && firstChar != '።' && firstChar != '፣' && firstChar != '፤') {
+                val noSpacePunctuation = firstChar == '፡' || firstChar == '።' || firstChar == '፣' ||
+                    firstChar == '፤' || firstChar == '،' || firstChar == '؛' || firstChar == '؟'
+                if (prevChar != '፡' && !noSpacePunctuation) {
                     sb.append(' ')
                 }
             }
