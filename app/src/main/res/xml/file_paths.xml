@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <cache-path
+        name="shared_cache"
+        path="." />
+    <files-path
+        name="exported_docs"
+        path="exports/" />
+    <files-path
+        name="book_projects"
+        path="projects/" />
+</paths>

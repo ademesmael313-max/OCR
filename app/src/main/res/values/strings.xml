@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Amharic Book OCR</string>
+    <string name="app_subtitle">Ge\'ez &amp; Mixed Script Layout-Preserving OCR</string>
+    <string name="channel_ocr_progress">Book OCR Batch Queue</string>
+    <string name="channel_ocr_description">Shows page-by-page progress while recognizing Amharic scanned books</string>
+</resources>
