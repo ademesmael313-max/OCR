@@ -3,6 +3,8 @@ package com.amharic.ocr.ui.screens
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,6 +21,7 @@ import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Tune
@@ -29,6 +32,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -54,6 +58,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.amharic.ocr.data.local.BookProjectEntity
+import com.amharic.ocr.model.OcrLanguageMode
 import com.amharic.ocr.model.PreprocessingConfig
 import com.amharic.ocr.model.ProjectStatus
 import com.amharic.ocr.model.SourceType
@@ -82,13 +87,13 @@ fun LibraryHomeScreen(
                 title = {
                     Column {
                         Text(
-                            text = "የአማርኛ መጽሐፍ OCR • Amharic OCR",
+                            text = "አማርኛ • English • العربية OCR",
                             fontFamily = NotoSerifEthiopicComposeFont,
                             fontWeight = FontWeight.Bold,
                             style = MaterialTheme.typography.titleMedium
                         )
                         Text(
-                            text = "Offline Ge'ez + English • Layout & Font Reconstruction",
+                            text = "Offline Multi-Script Book OCR • RTL/LTR Layout & Font Matching",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -96,7 +101,7 @@ fun LibraryHomeScreen(
                 },
                 actions = {
                     IconButton(onClick = { showPreprocessingSheet = true }) {
-                        Icon(Icons.Default.Tune, contentDescription = "Preprocessing Settings")
+                        Icon(Icons.Default.Tune, contentDescription = "Language & Preprocessing Settings")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -114,6 +119,10 @@ fun LibraryHomeScreen(
         ) {
             item {
                 IngestionActionHeroCard(
+                    currentLanguageMode = preprocessingConfig.languageMode,
+                    onSelectLanguageMode = { mode ->
+                        onUpdateConfig { it.copy(languageMode = mode) }
+                    },
                     onPickPdfBook = onPickPdfBook,
                     onOpenCamera = onOpenCamera,
                     onPickImages = onPickImages,
@@ -156,7 +165,7 @@ fun LibraryHomeScreen(
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                text = "Load a scanned Amharic PDF book (50–300+ pages), pick page photos from Gallery, or capture curved book pages with the camera. Export directly to editable Word (.docx) and selectable layout-matched PDF (.pdf).",
+                                text = "Load a scanned PDF book (50–300+ pages), pick page photos from Gallery, or capture curved book pages with the camera in Amharic (Ge'ez), English, Arabic (العربية RTL), or mixed scripts. Export directly to editable Word (.docx) and selectable layout-matched PDF (.pdf).",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -192,8 +201,11 @@ fun LibraryHomeScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun IngestionActionHeroCard(
+    currentLanguageMode: OcrLanguageMode,
+    onSelectLanguageMode: (OcrLanguageMode) -> Unit,
     onPickPdfBook: () -> Unit,
     onOpenCamera: () -> Unit,
     onPickImages: () -> Unit,
@@ -214,12 +226,47 @@ private fun IngestionActionHeroCard(
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "Recognizes Ge'ez fidels, punctuation (፡ ። ፣ ፤ ፥ ፦), mixed English, font weight/serif styles, columns, and headings.",
+                text = "Offline recognition for Amharic (፡ ። ፣ ፤), English (Latin), and Arabic (العربية RTL) with script-matched font & column reconstruction.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
             )
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(10.dp))
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Default.Language,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "Active OCR Script Mode: ${currentLanguageMode.displayName}",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
+
+            Spacer(Modifier.height(6.dp))
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                OcrLanguageMode.entries.forEach { mode ->
+                    FilterChip(
+                        selected = currentLanguageMode == mode,
+                        onClick = { onSelectLanguageMode(mode) },
+                        label = {
+                            Text(mode.shortBadge, style = MaterialTheme.typography.labelSmall)
+                        }
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
 
             Button(
                 onClick = onPickPdfBook,
@@ -259,7 +306,7 @@ private fun IngestionActionHeroCard(
 
             AssistChip(
                 onClick = onOpenSettings,
-                label = { Text("Auto-Deskew • Shadow Removal • 300 DPI") },
+                label = { Text("${currentLanguageMode.shortBadge} • Auto-Deskew • Shadow Removal") },
                 leadingIcon = {
                     Icon(Icons.Default.AutoFixHigh, contentDescription = null, modifier = Modifier.size(16.dp))
                 }
@@ -358,10 +405,50 @@ private fun PreprocessingSettingsSheet(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
-            text = "Scan Preprocessing & OCR Pipeline",
+            text = "Languages & Scan Preprocessing Pipeline",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold
         )
+
+        Text(
+            text = "OCR Language Combination (Offline LSTM)",
+            style = MaterialTheme.typography.labelLarge
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            OcrLanguageMode.entries.forEach { mode ->
+                val selected = config.languageMode == mode
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onUpdateConfig { it.copy(languageMode = mode) } },
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (selected) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                        }
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = mode.displayName,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = mode.tesseractSpec,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+        }
 
         SettingToggleRow(
             title = "Auto-Detect Page Borders & Perspective Warp",
@@ -386,16 +473,9 @@ private fun PreprocessingSettingsSheet(
 
         SettingToggleRow(
             title = "Sauvola Local Adaptive Binarization",
-            subtitle = "Preserves thin Ge'ez fidel serifs & stroke weights on yellowed paper",
+            subtitle = "Preserves thin Ge'ez fidels, Arabic harakat/dots, & Latin serifs on yellowed paper",
             checked = config.sauvolaBinarizeForOcr,
             onCheckedChange = { v -> onUpdateConfig { it.copy(sauvolaBinarizeForOcr = v) } }
-        )
-
-        SettingToggleRow(
-            title = "Mixed Amharic + English Recognition (amh+eng)",
-            subtitle = "Recognizes English citations, numbers, and Latin terms alongside Ge'ez",
-            checked = config.includeEnglishSecondary,
-            onCheckedChange = { v -> onUpdateConfig { it.copy(includeEnglishSecondary = v) } }
         )
 
         Spacer(Modifier.height(16.dp))
@@ -438,7 +518,7 @@ private fun PdfPasswordUnlockDialog(
         text = {
             Column {
                 Text(
-                    "This scanned PDF book is encrypted. Enter its password to render pages for Amharic OCR:",
+                    "This scanned PDF book is encrypted. Enter its password to render pages for offline OCR:",
                     style = MaterialTheme.typography.bodySmall
                 )
                 Spacer(Modifier.height(10.dp))

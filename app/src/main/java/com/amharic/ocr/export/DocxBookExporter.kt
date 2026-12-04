@@ -8,6 +8,7 @@ import com.amharic.ocr.model.DocumentTextBlock
 import com.amharic.ocr.model.EmbeddedFigureBlock
 import com.amharic.ocr.model.PageLayoutDocument
 import com.amharic.ocr.model.ParagraphAlignment
+import com.amharic.ocr.model.ScriptType
 import com.amharic.ocr.model.StrokeWeight
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -23,27 +24,19 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * Layer 3A: Native OpenXML Word (`.docx`) Book Builder & Exporter
+ * Layer 3A: Multi-Script Native OpenXML Word (`.docx`) Book Builder & Exporter
  *
- * Generates a standards-compliant ECMA-376 `.docx` archive directly on Android without Apache POI
- * Dalvik bloat or XMLBeans reflection crashes.
- *
- * Supported Word layout & Amharic typography features:
- * - Page geometry & detected margins (`w:pgSz`, `w:pgMar`) per page section
- * - Single-column and multi-column (`w:cols w:num="2"`) layout reconstruction
- * - Matched Amharic font declarations (`Abyssinica SIL`, `Noto Serif Ethiopic`, `Noto Sans Ethiopic`)
- *   with Windows/Office fallback font table (`Nyala`, `Ebrima`) AND optional embedded `.ttf` font streams
- *   inside `word/fonts/` (`w:embedRegular`, `w:embedBold`) so Word renders identical Ge'ez fidels offline
- * - Heading styles (`Title`, `Heading1`, `Heading2`, `Caption`), stroke weights (`w:b`), half-point font
- *   sizes (`w:sz`, `w:szCs`), paragraph alignment (`left`, `center`, `right`, `both`), first-line indents,
- *   and proportional line spacing (`w:spacing`)
- * - Embedded cropped book illustrations (`wp:inline` / `a:blip` relationships in `word/media/`)
- * - Exact page breaks matching the scanned book
+ * Supports **Amharic (Ge'ez)**, **English (Latin)**, and **Arabic (العربية — full RTL BiDi)**:
+ * - Page geometry, margins (`w:pgSz`, `w:pgMar`), and RTL section column ordering (`<w:bidi/>`)
+ * - Bidirectional paragraph & run properties (`<w:bidi/>` in `w:pPr` and `<w:rtl/>` in `w:rPr`)
+ *   so Microsoft Word, LibreOffice, and Google Docs render Arabic lines right-to-left with proper
+ *   mixed English/numeric runs!
+ * - Only embeds the TrueType `.ttf` font files actually used in the book (across Amharic, Arabic,
+ *   and English) so `.docx` file sizes stay lean while guaranteeing offline fidelity.
  */
 class DocxBookExporter(private val context: Context) {
 
     companion object {
-        // Standard A4 in twips (1 pt = 20 twips; 595.28 pt = 11906 twips, 841.89 pt = 16838 twips)
         private const val PAGE_WIDTH_TWIPS = 11906
         private const val PAGE_HEIGHT_TWIPS = 16838
         private const val EMU_PER_TWIP = 635L
@@ -58,11 +51,14 @@ class DocxBookExporter(private val context: Context) {
         val heightEmu: Long
     )
 
-    private data class EmbeddedFontAttachment(
-        val relId: String,
-        val assetPath: String,
-        val zipFileName: String,
-        val fontKeyGuid: String
+    private data class EmbeddedFontSpec(
+        val family: AmharicFontFamily,
+        val regRelId: String,
+        val regAssetPath: String,
+        val regZipName: String,
+        val boldRelId: String?,
+        val boldAssetPath: String?,
+        val boldZipName: String?
     )
 
     suspend fun exportBookToDocx(
@@ -74,10 +70,21 @@ class DocxBookExporter(private val context: Context) {
     ): File = withContext(Dispatchers.IO) {
         outputFile.parentFile?.mkdirs()
 
-        // Collect all embedded figure attachments across pages so we can register relationships cleanly
         val mediaAttachments = mutableListOf<MediaAttachment>()
         val figureRelMap = mutableMapOf<String, MediaAttachment>()
         var nextRelIndex = 10
+
+        // Discover which font families are actually used across all pages in this book
+        val usedFamilies = linkedSetOf<AmharicFontFamily>()
+        pages.forEach { page ->
+            usedFamilies.add(page.styleOverride.fontFamilyOverride ?: page.dominantFontStyle.fontFamily)
+            page.textBlocks.forEach { blk ->
+                usedFamilies.add(page.effectiveBlockStyle(blk).fontFamily)
+            }
+        }
+        if (usedFamilies.isEmpty()) {
+            usedFamilies.add(AmharicFontFamily.NOTO_SERIF_ETHIOPIC)
+        }
 
         for (page in pages) {
             val contentWidthTwips = (PAGE_WIDTH_TWIPS * (1f - page.margins.left - page.margins.right))
@@ -117,68 +124,55 @@ class DocxBookExporter(private val context: Context) {
             }
         }
 
-        // Prepare embedded TrueType font attachments for fontTable.xml.rels
-        val fontAttachments = if (embedTrueTypeFonts) {
-            listOf(
-                EmbeddedFontAttachment(
-                    relId = "rFontAbyssinicaReg",
-                    assetPath = AmharicFontFamily.ABYSSINICA_SIL.regularAssetPath,
-                    zipFileName = "AbyssinicaSIL-Regular.ttf",
-                    fontKeyGuid = "{4A19C821-72B4-4F0E-9A11-100000000001}"
-                ),
-                EmbeddedFontAttachment(
-                    relId = "rFontNotoSerifReg",
-                    assetPath = AmharicFontFamily.NOTO_SERIF_ETHIOPIC.regularAssetPath,
-                    zipFileName = "NotoSerifEthiopic-Regular.ttf",
-                    fontKeyGuid = "{4A19C821-72B4-4F0E-9A11-100000000002}"
-                ),
-                EmbeddedFontAttachment(
-                    relId = "rFontNotoSerifBold",
-                    assetPath = AmharicFontFamily.NOTO_SERIF_ETHIOPIC.boldAssetPath,
-                    zipFileName = "NotoSerifEthiopic-Bold.ttf",
-                    fontKeyGuid = "{4A19C821-72B4-4F0E-9A11-100000000003}"
-                ),
-                EmbeddedFontAttachment(
-                    relId = "rFontNotoSansReg",
-                    assetPath = AmharicFontFamily.NOTO_SANS_ETHIOPIC.regularAssetPath,
-                    zipFileName = "NotoSansEthiopic-Regular.ttf",
-                    fontKeyGuid = "{4A19C821-72B4-4F0E-9A11-100000000004}"
-                ),
-                EmbeddedFontAttachment(
-                    relId = "rFontNotoSansBold",
-                    assetPath = AmharicFontFamily.NOTO_SANS_ETHIOPIC.boldAssetPath,
-                    zipFileName = "NotoSansEthiopic-Bold.ttf",
-                    fontKeyGuid = "{4A19C821-72B4-4F0E-9A11-100000000005}"
+        val fontSpecs = if (embedTrueTypeFonts) {
+            usedFamilies.mapIndexed { idx, fam ->
+                val regZip = fam.regularAssetPath.substringAfterLast('/')
+                val boldZip = fam.boldAssetPath.substringAfterLast('/')
+                val hasDistinctBold = fam.boldAssetPath != fam.regularAssetPath
+                EmbeddedFontSpec(
+                    family = fam,
+                    regRelId = "rFontReg$idx",
+                    regAssetPath = fam.regularAssetPath,
+                    regZipName = regZip,
+                    boldRelId = if (hasDistinctBold) "rFontBold$idx" else null,
+                    boldAssetPath = if (hasDistinctBold) fam.boldAssetPath else null,
+                    boldZipName = if (hasDistinctBold) boldZip else null
                 )
-            )
+            }
         } else {
             emptyList()
         }
 
+        val primaryLangTag = pages.firstOrNull()?.dominantScript?.docxLangTag ?: "am-ET"
+
         ZipOutputStream(BufferedOutputStream(FileOutputStream(outputFile))).use { zip ->
             writeUtf8Entry(zip, "[Content_Types].xml", buildContentTypesXml(embedTrueTypeFonts))
             writeUtf8Entry(zip, "_rels/.rels", buildRootRelsXml())
-            writeUtf8Entry(zip, "docProps/core.xml", buildCorePropsXml(bookTitle))
+            writeUtf8Entry(zip, "docProps/core.xml", buildCorePropsXml(bookTitle, primaryLangTag))
             writeUtf8Entry(zip, "docProps/app.xml", buildAppPropsXml(pages.size))
             writeUtf8Entry(zip, "word/_rels/document.xml.rels", buildDocumentRelsXml(mediaAttachments))
             writeUtf8Entry(zip, "word/styles.xml", buildStylesXml(pages.firstOrNull()))
             writeUtf8Entry(zip, "word/settings.xml", buildSettingsXml())
-            writeUtf8Entry(zip, "word/fontTable.xml", buildFontTableXml(embedTrueTypeFonts))
+            writeUtf8Entry(zip, "word/fontTable.xml", buildFontTableXml(usedFamilies.toList(), fontSpecs))
 
-            if (embedTrueTypeFonts) {
-                writeUtf8Entry(zip, "word/_rels/fontTable.xml.rels", buildFontTableRelsXml(fontAttachments))
-                for (fontAtt in fontAttachments) {
+            if (embedTrueTypeFonts && fontSpecs.isNotEmpty()) {
+                writeUtf8Entry(zip, "word/_rels/fontTable.xml.rels", buildFontTableRelsXml(fontSpecs))
+                val writtenFontFiles = mutableSetOf<String>()
+                for (spec in fontSpecs) {
                     ensureActive()
-                    zip.putNextEntry(ZipEntry("word/fonts/${fontAtt.zipFileName}"))
-                    context.assets.open(fontAtt.assetPath).use { input ->
-                        // Standard un-obfuscated TrueType embedding (`w:embedRegular` without obfuscation flag)
-                        input.copyTo(zip, bufferSize = 32 * 1024)
+                    if (writtenFontFiles.add(spec.regZipName)) {
+                        zip.putNextEntry(ZipEntry("word/fonts/${spec.regZipName}"))
+                        context.assets.open(spec.regAssetPath).use { it.copyTo(zip, 32 * 1024) }
+                        zip.closeEntry()
                     }
-                    zip.closeEntry()
+                    if (spec.boldZipName != null && spec.boldAssetPath != null && writtenFontFiles.add(spec.boldZipName)) {
+                        zip.putNextEntry(ZipEntry("word/fonts/${spec.boldZipName}"))
+                        context.assets.open(spec.boldAssetPath).use { it.copyTo(zip, 32 * 1024) }
+                        zip.closeEntry()
+                    }
                 }
             }
 
-            // Write media images
             for (media in mediaAttachments) {
                 ensureActive()
                 zip.putNextEntry(ZipEntry(media.zipPath))
@@ -188,7 +182,6 @@ class DocxBookExporter(private val context: Context) {
                 zip.closeEntry()
             }
 
-            // Stream word/document.xml page by page so 300-page books keep minimal string memory
             zip.putNextEntry(ZipEntry("word/document.xml"))
             val writer = zip.writer(StandardCharsets.UTF_8)
             writer.write(DOCUMENT_XML_HEADER)
@@ -220,7 +213,6 @@ class DocxBookExporter(private val context: Context) {
         docPrCounterBase: Int,
         isLastPage: Boolean
     ) {
-        // Interleave text blocks and embedded figures in vertical reading order per column
         sealed class PageItem(val top: Float, val col: Int) {
             class Text(val block: DocumentTextBlock) : PageItem(block.bbox.top, block.columnIndex)
             class Figure(val fig: EmbeddedFigureBlock) : PageItem(fig.bbox.top, fig.columnIndex)
@@ -237,9 +229,7 @@ class DocxBookExporter(private val context: Context) {
             var drawingId = docPrCounterBase * 100
             for (item in items) {
                 when (item) {
-                    is PageItem.Text -> {
-                        writer.write(buildParagraphXml(page, item.block))
-                    }
+                    is PageItem.Text -> writer.write(buildParagraphXml(page, item.block))
                     is PageItem.Figure -> {
                         val att = figureRelMap[item.fig.id]
                         if (att != null) {
@@ -250,8 +240,6 @@ class DocxBookExporter(private val context: Context) {
             }
         }
 
-        // Attach section properties (`w:sectPr`) per page so multi-column pages, single-column pages,
-        // and page-specific margins reproduce the original book page-for-page!
         if (isLastPage) {
             writer.write(buildSectionPropertiesXml(page, isFinalSection = true))
         } else {
@@ -263,7 +251,22 @@ class DocxBookExporter(private val context: Context) {
 
     private fun buildParagraphXml(page: PageLayoutDocument, block: DocumentTextBlock): String {
         val style = page.effectiveBlockStyle(block)
-        val alignment = page.effectiveBlockAlignment(block)
+        val rawAlign = page.effectiveBlockAlignment(block)
+        val isRtl = block.isRtl || block.dominantScript == ScriptType.ARABIC
+
+        // Note on OOXML <w:bidi/> + <w:jc/>:
+        // When <w:bidi/> is set on a paragraph in Word, w:jc="left" means "start" (Right side in RTL!),
+        // and w:jc="right" means "end" (Left side in RTL!). Map visual alignment cleanly:
+        val docxJcVal = if (isRtl) {
+            when (rawAlign) {
+                ParagraphAlignment.RIGHT -> "left"     // Start of RTL paragraph = visual Right
+                ParagraphAlignment.LEFT -> "right"     // End of RTL paragraph = visual Left
+                ParagraphAlignment.CENTER -> "center"
+                ParagraphAlignment.JUSTIFIED -> "both"
+            }
+        } else {
+            rawAlign.docxVal
+        }
 
         val pStyleId = when (block.role) {
             BlockRole.TITLE -> "Title"
@@ -276,7 +279,6 @@ class DocxBookExporter(private val context: Context) {
 
         val beforeTwips = (block.spaceBeforePt * 20f).roundToInt().coerceIn(0, 720)
         val afterTwips = (block.spaceAfterPt * 20f).roundToInt().coerceIn(0, 720)
-        // Word proportional line spacing: 240 = single (1.0x)
         val lineTwips = (style.lineSpacingMultiplier * 240f).roundToInt().coerceIn(240, 560)
         val firstLineTwips = if (block.firstLineIndentRatio > 0.01f) {
             val colSpanTwips = (PAGE_WIDTH_TWIPS * (1f - page.margins.left - page.margins.right)) / max(1, page.columnCount)
@@ -285,16 +287,19 @@ class DocxBookExporter(private val context: Context) {
             0
         }
 
-        // Half-points for w:sz / w:szCs (e.g. 12pt -> 24)
         val halfPtSize = (style.estimatedFontSizePt * 2f).roundToInt().coerceIn(14, 96)
         val isBold = style.strokeWeight == StrokeWeight.BOLD
         val fontName = style.fontFamily.docxFontName
+        val langTag = block.dominantScript.docxLangTag
 
         val sb = StringBuilder()
         sb.append("<w:p>")
         sb.append("<w:pPr>")
         sb.append("<w:pStyle w:val=\"$pStyleId\"/>")
-        sb.append("<w:jc w:val=\"${alignment.docxVal}\"/>")
+        if (isRtl) {
+            sb.append("<w:bidi/>")
+        }
+        sb.append("<w:jc w:val=\"$docxJcVal\"/>")
         sb.append("<w:spacing w:before=\"$beforeTwips\" w:after=\"$afterTwips\" w:line=\"$lineTwips\" w:lineRule=\"auto\"/>")
         if (firstLineTwips > 0) {
             sb.append("<w:ind w:firstLine=\"$firstLineTwips\"/>")
@@ -320,7 +325,10 @@ class DocxBookExporter(private val context: Context) {
             }
             sb.append("<w:sz w:val=\"$halfPtSize\"/>")
             sb.append("<w:szCs w:val=\"$halfPtSize\"/>")
-            sb.append("<w:lang w:val=\"am-ET\" w:bidi=\"am-ET\"/>")
+            sb.append("<w:lang w:val=\"en-US\" w:bidi=\"$langTag\"/>")
+            if (isRtl) {
+                sb.append("<w:rtl/>")
+            }
             sb.append("</w:rPr>")
             sb.append("<w:t xml:space=\"preserve\">${escapeXml(lineSegment)}</w:t>")
             sb.append("</w:r>")
@@ -395,10 +403,13 @@ class DocxBookExporter(private val context: Context) {
             "<w:cols w:space=\"720\"/>"
         }
         val typeXml = if (!isFinalSection) "<w:type w:val=\"nextPage\"/>" else ""
+        // Section-level <w:bidi/> orders multi-column Arabic sections from Right-to-Left in Word!
+        val bidiSectionXml = if (page.dominantScript.isRightToLeft) "<w:bidi/>" else ""
 
         return """
             <w:sectPr>
               $typeXml
+              $bidiSectionXml
               <w:pgSz w:w="$PAGE_WIDTH_TWIPS" w:h="$PAGE_HEIGHT_TWIPS"/>
               <w:pgMar w:top="$topTwips" w:right="$rightTwips" w:bottom="$bottomTwips" w:left="$leftTwips" w:header="720" w:footer="720" w:gutter="0"/>
               $colsXml
@@ -458,6 +469,7 @@ class DocxBookExporter(private val context: Context) {
         val defaultFont = samplePage?.let {
             it.styleOverride.fontFamilyOverride ?: it.dominantFontStyle.fontFamily
         }?.docxFontName ?: AmharicFontFamily.NOTO_SERIF_ETHIOPIC.docxFontName
+        val bidiLang = samplePage?.dominantScript?.docxLangTag ?: "am-ET"
 
         return """
             <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -468,7 +480,7 @@ class DocxBookExporter(private val context: Context) {
                     <w:rFonts w:ascii="${escapeXml(defaultFont)}" w:hAnsi="${escapeXml(defaultFont)}" w:cs="${escapeXml(defaultFont)}"/>
                     <w:sz w:val="23"/>
                     <w:szCs w:val="23"/>
-                    <w:lang w:val="am-ET" w:eastAsia="en-US" w:bidi="am-ET"/>
+                    <w:lang w:val="en-US" w:eastAsia="en-US" w:bidi="$bidiLang"/>
                   </w:rPr>
                 </w:rPrDefault>
                 <w:pPrDefault>
@@ -528,80 +540,72 @@ class DocxBookExporter(private val context: Context) {
         </w:settings>
     """.trimIndent()
 
-    private fun buildFontTableXml(embedFonts: Boolean): String {
-        val abyssinicaEmbed = if (embedFonts) {
-            "<w:embedRegular r:id=\"rFontAbyssinicaReg\"/>"
-        } else ""
-        val notoSerifEmbed = if (embedFonts) {
-            "<w:embedRegular r:id=\"rFontNotoSerifReg\"/><w:embedBold r:id=\"rFontNotoSerifBold\"/>"
-        } else ""
-        val notoSansEmbed = if (embedFonts) {
-            "<w:embedRegular r:id=\"rFontNotoSansReg\"/><w:embedBold r:id=\"rFontNotoSansBold\"/>"
-        } else ""
+    private fun buildFontTableXml(
+        families: List<AmharicFontFamily>,
+        specs: List<EmbeddedFontSpec>
+    ): String {
+        val specMap = specs.associateBy { it.family }
+        val entries = families.joinToString("\n  ") { fam ->
+            val spec = specMap[fam]
+            val familyAttr = if (fam.isSerif) "roman" else "swiss"
+            val embedReg = if (spec != null) "<w:embedRegular r:id=\"${spec.regRelId}\"/>" else ""
+            val embedBold = if (spec?.boldRelId != null) "<w:embedBold r:id=\"${spec.boldRelId}\"/>" else ""
+            """
+            <w:font w:name="${escapeXml(fam.docxFontName)}">
+              <w:altName w:val="${escapeXml(fam.fallbackDocxFont)}"/>
+              <w:charset w:val="00"/>
+              <w:family w:val="$familyAttr"/>
+              <w:pitch w:val="variable"/>
+              $embedReg
+              $embedBold
+            </w:font>
+            """.trimIndent()
+        }
 
         return """
             <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
             <w:fonts xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
                      xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-              <w:font w:name="Abyssinica SIL">
-                <w:altName w:val="Nyala"/>
-                <w:charset w:val="00"/>
-                <w:family w:val="roman"/>
-                <w:pitch w:val="variable"/>
-                $abyssinicaEmbed
-              </w:font>
-              <w:font w:name="Noto Serif Ethiopic">
-                <w:altName w:val="Nyala"/>
-                <w:charset w:val="00"/>
-                <w:family w:val="roman"/>
-                <w:pitch w:val="variable"/>
-                $notoSerifEmbed
-              </w:font>
-              <w:font w:name="Noto Sans Ethiopic">
-                <w:altName w:val="Ebrima"/>
-                <w:charset w:val="00"/>
-                <w:family w:val="swiss"/>
-                <w:pitch w:val="variable"/>
-                $notoSansEmbed
-              </w:font>
+              $entries
             </w:fonts>
         """.trimIndent()
     }
 
-    private fun buildFontTableRelsXml(attachments: List<EmbeddedFontAttachment>): String {
-        val rels = attachments.joinToString("\n  ") { att ->
-            val type = if (att.zipFileName.contains("Bold")) {
-                "http://schemas.openxmlformats.org/officeDocument/2006/relationships/font"
-            } else {
-                "http://schemas.openxmlformats.org/officeDocument/2006/relationships/font"
+    private fun buildFontTableRelsXml(specs: List<EmbeddedFontSpec>): String {
+        val relLines = buildList {
+            for (spec in specs) {
+                add("<Relationship Id=\"${spec.regRelId}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/font\" Target=\"fonts/${spec.regZipName}\"/>")
+                if (spec.boldRelId != null && spec.boldZipName != null) {
+                    add("<Relationship Id=\"${spec.boldRelId}\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/font\" Target=\"fonts/${spec.boldZipName}\"/>")
+                }
             }
-            "<Relationship Id=\"${att.relId}\" Type=\"$type\" Target=\"fonts/${att.zipFileName}\"/>"
-        }
+        }.joinToString("\n  ")
+
         return """
             <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
             <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-              $rels
+              $relLines
             </Relationships>
         """.trimIndent()
     }
 
-    private fun buildCorePropsXml(title: String): String = """
+    private fun buildCorePropsXml(title: String, langTag: String): String = """
         <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
         <cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties"
                            xmlns:dc="http://purl.org/dc/elements/1.1/"
                            xmlns:dcterms="http://purl.org/dc/terms/"
                            xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
           <dc:title>${escapeXml(title)}</dc:title>
-          <dc:language>am-ET</dc:language>
-          <dc:creator>Amharic Book OCR Android</dc:creator>
-          <cp:lastModifiedBy>Amharic Book OCR Android</cp:lastModifiedBy>
+          <dc:language>$langTag</dc:language>
+          <dc:creator>Multi-Script Book OCR Android</dc:creator>
+          <cp:lastModifiedBy>Multi-Script Book OCR Android</cp:lastModifiedBy>
         </cp:coreProperties>
     """.trimIndent()
 
     private fun buildAppPropsXml(pageCount: Int): String = """
         <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
         <Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties">
-          <Application>Amharic Book OCR</Application>
+          <Application>Multi-Script Book OCR (Amharic, English, Arabic)</Application>
           <Pages>${pageCount.coerceAtLeast(1)}</Pages>
         </Properties>
     """.trimIndent()
@@ -615,7 +619,6 @@ class DocxBookExporter(private val context: Context) {
     private fun escapeXml(input: String): String {
         val sb = StringBuilder(input.length + 16)
         for (ch in input) {
-            // Strip illegal XML 1.0 control characters that occasionally appear in noisy OCR
             if (ch.code < 0x20 && ch != '\t' && ch != '\n' && ch != '\r') continue
             when (ch) {
                 '&' -> sb.append("&amp;")

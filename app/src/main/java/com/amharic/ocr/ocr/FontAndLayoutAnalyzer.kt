@@ -13,6 +13,7 @@ import com.amharic.ocr.model.OcrWordElement
 import com.amharic.ocr.model.PageLayoutDocument
 import com.amharic.ocr.model.PageMarginsNormalized
 import com.amharic.ocr.model.ParagraphAlignment
+import com.amharic.ocr.model.ScriptType
 import com.amharic.ocr.model.StrokeWeight
 import java.io.File
 import java.io.FileOutputStream
@@ -22,9 +23,6 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
-/**
- * Raw paragraph block extracted directly from Tesseract's `ResultIterator` before layout/font classification.
- */
 data class RawOcrBlock(
     val bboxPx: Rect,
     val confidence: Float,
@@ -45,27 +43,24 @@ data class RawOcrWord(
 )
 
 /**
- * Layer 2: Visual Font Detection, Style Matching & Book Layout Reconstruction Analyzer
+ * Layer 2: Multi-Script Visual Font Detection, Style Matching & Book Layout Reconstruction Analyzer
  *
- * Inspects both the binarized glyph bitmap and geometric line/word metrics to estimate:
- * 1. **Stroke Weight** (`LIGHT`, `REGULAR`, `BOLD`):
+ * Supports **Amharic (Ge'ez)**, **Arabic (العربية)**, and **English (Latin)** — including mixed-script
+ * multilingual pages:
+ * 1. **Script & Directionality Detection (`LTR` vs `RTL`):**
+ *    Classifies each word, line, paragraph block, and page as `AMHARIC_GEEZ`, `ARABIC`, or `ENGLISH_LATIN`.
+ *    Multi-column Arabic pages automatically order columns right-to-left (`Column 0` = rightmost column)!
+ * 2. **Stroke Weight** (`LIGHT`, `REGULAR`, `BOLD`):
  *    Computes ink pixel density and horizontal run-length stroke width normalized by line height.
- * 2. **Serif / Washra vs. Sans-Serif Classification**:
- *    Measures terminal horizontal serif projections at the top/bottom 18% of fidels and stroke
- *    width modulation variance (coefficient of variation of horizontal/vertical ink runs):
- *    - High modulation + calligraphic terminals -> `ABYSSINICA_SIL` (Washra / classic book style)
- *    - Medium modulation + crisp serifs -> `NOTO_SERIF_ETHIOPIC` (Nyala / modern serif style)
- *    - Low modulation / uniform monolinear stroke -> `NOTO_SANS_ETHIOPIC` (Ebrima / sans style)
- * 3. **Font Size (pt) & Line Spacing**:
- *    Converts median line pixel height relative to page height (assuming standard A4/B5 book height ~792–842 pt).
- * 4. **Columns, Margins, Alignment & Hierarchy**:
- *    Detects single vs. multi-column gutter splits, left/right/center/justified alignment, first-line
- *    indents, headings vs. body paragraphs, and crops any non-text embedded figures.
+ * 3. **Script-Aware Font Family Matching**:
+ *    - **Amharic:** `ABYSSINICA_SIL` (Washra / calligraphic) vs `NOTO_SERIF_ETHIOPIC` (Nyala book serif) vs `NOTO_SANS_ETHIOPIC` (Ebrima sans)
+ *    - **Arabic:** `AMIRI_ARABIC` (classical high-modulation Naskh) vs `NOTO_NASKH_ARABIC` (editorial Naskh) vs `NOTO_SANS_ARABIC` (modern low-contrast sans)
+ *    - **English:** `PT_SERIF_LATIN` (Times/Georgia book serif) vs `PT_SANS_LATIN` (Calibri/Arial clean sans)
+ * 4. **Alignment, First-Line Indents (LTR & RTL), Headings, and Embedded Figures**.
  */
 class FontAndLayoutAnalyzer {
 
     companion object {
-        // Reference page height in typographical points (A4 = 841.89 pt, standard Ethiopian book ~792 pt)
         private const val REFERENCE_PAGE_HEIGHT_PT = 810f
     }
 
@@ -84,21 +79,29 @@ class FontAndLayoutAnalyzer {
         val pageW = binarizedBitmap.width.coerceAtLeast(1)
         val pageH = binarizedBitmap.height.coerceAtLeast(1)
 
-        // Filter empty noise blocks
         val validBlocks = rawBlocks.filter { block ->
             block.lines.any { it.text.isNotBlank() } &&
                 block.bboxPx.width() >= 6 &&
                 block.bboxPx.height() >= 6
         }
 
-        // 1. Estimate page margins from union of all content boxes
+        val allRawText = validBlocks.joinToString(" ") { b -> b.lines.joinToString(" ") { it.text } }
+        val pageDominantScript = EthiopicTextNormalizer.detectDominantScript(allRawText)
+        val isPageRtl = pageDominantScript.isRightToLeft
+
+        // 1. Estimate page margins
         val margins = estimateMargins(validBlocks, nonTextRegionsPx, pageW, pageH)
 
-        // 2. Detect single-column vs multi-column layout (1, 2, or 3 columns)
-        val columnRanges = detectColumns(validBlocks, pageW, margins)
+        // 2. Detect columns; if the page is predominantly Arabic (RTL), order column 0 on the right!
+        val ltrColumnRanges = detectColumns(validBlocks, pageW, margins)
+        val columnRanges = if (isPageRtl && ltrColumnRanges.size > 1) {
+            ltrColumnRanges.asReversed()
+        } else {
+            ltrColumnRanges
+        }
         val columnCount = columnRanges.size.coerceAtLeast(1)
 
-        // 3. Compute baseline body median line height in pixels for heading hierarchy comparison
+        // 3. Baseline body line height
         val allLineHeights = validBlocks
             .flatMap { it.lines }
             .map { it.bboxPx.height().toFloat() }
@@ -111,17 +114,20 @@ class FontAndLayoutAnalyzer {
             pageH * 0.018f
         }
 
-        // 4. Analyze each block's font style, alignment, column assignment, and structural role
+        // 4. Analyze each block
         val analyzedUnsigned = validBlocks.mapIndexed { idx, rawBlock ->
             val colIdx = assignColumn(rawBlock.bboxPx, pageW, columnRanges)
             val colBounds = columnRanges.getOrElse(colIdx) { margins.left..(1f - margins.right) }
 
             val normBlockRect = rawBlock.bboxPx.toNormalized(pageW, pageH)
             val linesModel = rawBlock.lines.map { line ->
+                val normLineText = EthiopicTextNormalizer.normalizeRecognizedText(line.text)
+                val lineRtl = EthiopicTextNormalizer.isPredominantlyRtl(normLineText)
                 OcrLineElement(
-                    text = EthiopicTextNormalizer.normalizeRecognizedText(line.text),
+                    text = normLineText,
                     confidence = line.confidence,
                     bbox = line.bboxPx.toNormalized(pageW, pageH),
+                    isRtl = lineRtl,
                     words = line.words.map { w ->
                         val normWord = EthiopicTextNormalizer.normalizeWord(w.text)
                         OcrWordElement(
@@ -129,16 +135,22 @@ class FontAndLayoutAnalyzer {
                             confidence = w.confidence,
                             bbox = w.bboxPx.toNormalized(pageW, pageH),
                             containsEthiopic = EthiopicTextNormalizer.containsEthiopicScript(normWord),
+                            containsArabic = EthiopicTextNormalizer.containsArabicScript(normWord),
                             containsLatin = EthiopicTextNormalizer.containsLatinScript(normWord)
                         )
                     }
                 )
             }.filter { it.text.isNotBlank() }
 
+            val combinedRaw = linesModel.joinToString(" ") { it.text }
+            val blockScript = EthiopicTextNormalizer.detectDominantScript(combinedRaw, fallback = pageDominantScript)
+            val blockRtl = blockScript.isRightToLeft
+
             val fontStyle = analyzeBlockTypography(
                 binarizedBitmap = binarizedBitmap,
                 rawBlock = rawBlock,
-                pageHeightPx = pageH
+                pageHeightPx = pageH,
+                dominantScript = blockScript
             )
 
             val role = classifyBlockRole(
@@ -153,10 +165,11 @@ class FontAndLayoutAnalyzer {
                 lines = linesModel,
                 colStart = colBounds.start,
                 colEnd = colBounds.endInclusive,
-                role = role
+                role = role,
+                isRtl = blockRtl
             )
 
-            val firstLineIndent = computeFirstLineIndentRatio(linesModel, alignment, colBounds)
+            val firstLineIndent = computeFirstLineIndentRatio(linesModel, alignment, colBounds, blockRtl)
             val paragraphText = if (role == BlockRole.TITLE || role == BlockRole.HEADING_1 || role == BlockRole.HEADING_2) {
                 linesModel.joinToString("\n") { it.text }
             } else {
@@ -173,6 +186,8 @@ class FontAndLayoutAnalyzer {
                 text = paragraphText,
                 confidence = rawBlock.confidence,
                 style = fontStyle,
+                dominantScript = blockScript,
+                isRtl = blockRtl,
                 firstLineIndentRatio = firstLineIndent,
                 spaceBeforePt = if (role == BlockRole.HEADING_1 || role == BlockRole.TITLE) 10f else 2f,
                 spaceAfterPt = if (role == BlockRole.BODY) 6f else 8f,
@@ -180,20 +195,19 @@ class FontAndLayoutAnalyzer {
             )
         }.filter { it.text.isNotBlank() }
 
-        // 5. Sort blocks in natural book reading order: Header -> Column 0 top-to-bottom -> Column 1 -> Footer
+        // 5. Sort blocks in natural book reading order (RTL columns already indexed right-to-left)
         val orderedBlocks = analyzedUnsigned.sortedWith(
             compareBy<DocumentTextBlock>(
                 { block ->
                     when {
                         block.role == BlockRole.HEADER_FOOTER && block.bbox.top < 0.12f -> -1
                         block.role == BlockRole.HEADER_FOOTER && block.bbox.bottom > 0.88f -> 999
-                        // Full-width spanning title above columns reads first
                         columnCount > 1 && block.bbox.width > 0.62f && block.bbox.top < 0.28f -> 0
                         else -> block.columnIndex + 1
                     }
                 },
                 { it.bbox.top },
-                { it.bbox.left }
+                { if (isPageRtl) -it.bbox.right else it.bbox.left }
             )
         ).mapIndexed { orderIdx, blk ->
             val prev = if (orderIdx > 0) analyzedUnsigned.getOrNull(orderIdx - 1) else null
@@ -206,7 +220,7 @@ class FontAndLayoutAnalyzer {
             blk.copy(readingOrder = orderIdx, spaceBeforePt = spaceBefore)
         }
 
-        // 6. Crop embedded figures/illustrations that do not overlap text blocks
+        // 6. Crop embedded figures/illustrations
         val embeddedFigures = extractEmbeddedFigures(
             pageIndex = pageIndex,
             cleanBitmap = cleanPageBitmap,
@@ -216,12 +230,11 @@ class FontAndLayoutAnalyzer {
             figuresOutputDir = figuresOutputDir
         )
 
-        // 7. Determine page-level dominant font style (weighted by character count of BODY blocks)
-        val dominantStyle = computeDominantStyle(orderedBlocks)
+        val dominantStyle = computeDominantStyle(orderedBlocks, pageDominantScript)
 
         val warning = buildList {
             if (isLowResolution) {
-                add("Low scan resolution (${pageW}x${pageH}px); inspect small Amharic fidels carefully.")
+                add("Low scan resolution (${pageW}x${pageH}px); inspect small glyphs carefully.")
             }
             if (wasDownsampledForLowMemory) {
                 add("Page was safely downsampled to prevent out-of-memory on a large scan.")
@@ -238,6 +251,7 @@ class FontAndLayoutAnalyzer {
             detectedSkewDegrees = detectedSkewDegrees,
             meanConfidence = meanConfidence,
             columnCount = columnCount,
+            dominantScript = pageDominantScript,
             dominantFontStyle = dominantStyle,
             margins = margins,
             textBlocks = orderedBlocks,
@@ -246,14 +260,11 @@ class FontAndLayoutAnalyzer {
         )
     }
 
-    /**
-     * Analyzes character stroke thickness, stroke modulation, serif terminals, x-height proportion,
-     * and typographical point size on the binarized glyph image.
-     */
     private fun analyzeBlockTypography(
         binarizedBitmap: Bitmap,
         rawBlock: RawOcrBlock,
-        pageHeightPx: Int
+        pageHeightPx: Int,
+        dominantScript: ScriptType
     ): DetectedFontStyle {
         val imgW = binarizedBitmap.width
         val imgH = binarizedBitmap.height
@@ -265,14 +276,17 @@ class FontAndLayoutAnalyzer {
             rawBlock.bboxPx.height().toFloat().coerceAtLeast(12f)
         }
 
-        // Convert pixel height of fidels to point size.
-        // Ge'ez fidels occupy ~72% of nominal em-square height on an 810 pt book page.
-        val rawFontSizePt = ((medianLineHeightPx / pageHeightPx.toFloat()) * REFERENCE_PAGE_HEIGHT_PT * 0.86f)
+        // Arabic ascenders/descenders (Alef/Lam/Qaf/Yeh) span a slightly taller bbox per nominal point size
+        val scriptScaleFactor = when (dominantScript) {
+            ScriptType.ARABIC -> 0.82f
+            ScriptType.AMHARIC_GEEZ -> 0.86f
+            ScriptType.ENGLISH_LATIN -> 0.84f
+        }
+
+        val rawFontSizePt = ((medianLineHeightPx / pageHeightPx.toFloat()) * REFERENCE_PAGE_HEIGHT_PT * scriptScaleFactor)
             .coerceIn(7.5f, 36f)
-        // Snap to clean 0.5pt increments
         val snappedFontSizePt = (rawFontSizePt * 2f).roundToInt() / 2f
 
-        // Compute line spacing multiplier from baseline-to-baseline / top-to-top distance
         val lineSpacingMultiplier = if (rawBlock.lines.size >= 2) {
             val sortedLines = rawBlock.lines.sortedBy { it.bboxPx.top }
             val pitches = (1 until sortedLines.size).map { i ->
@@ -282,13 +296,12 @@ class FontAndLayoutAnalyzer {
             if (pitches.isNotEmpty()) {
                 (pitches.average().toFloat() / medianLineHeightPx).coerceIn(1.05f, 2.2f)
             } else {
-                1.25f
+                if (dominantScript == ScriptType.ARABIC) 1.35f else 1.25f
             }
         } else {
-            1.22f
+            if (dominantScript == ScriptType.ARABIC) 1.32f else 1.22f
         }
 
-        // Sample up to 6 representative word bounding boxes inside this block to measure ink strokes
         val sampleWords = rawBlock.lines
             .flatMap { it.words }
             .filter { it.bboxPx.width() >= 8 && it.bboxPx.height() >= 8 }
@@ -297,7 +310,7 @@ class FontAndLayoutAnalyzer {
 
         if (sampleWords.isEmpty()) {
             return DetectedFontStyle(
-                fontFamily = AmharicFontFamily.NOTO_SERIF_ETHIOPIC,
+                fontFamily = defaultFontForScript(dominantScript),
                 strokeWeight = StrokeWeight.REGULAR,
                 estimatedFontSizePt = snappedFontSizePt,
                 lineSpacingMultiplier = lineSpacingMultiplier
@@ -329,14 +342,11 @@ class FontAndLayoutAnalyzer {
             val midBandStart = (h * 0.32f).roundToInt()
             val midBandEnd = (h * 0.68f).roundToInt().coerceAtLeast(midBandStart + 1)
 
-            // Horizontal stroke runs & terminal vs mid-body density
             for (y in 0 until h) {
                 var run = 0
                 for (x in 0 until w) {
-                    val c = pixels[y * w + x]
-                    val lum = ((c shr 16) and 0xFF)
-                    val isInk = lum < 128
-                    if (isInk) {
+                    val lum = ((pixels[y * w + x] shr 16) and 0xFF)
+                    if (lum < 128) {
                         totalInkPixels++
                         run++
                         if (y < topBandEnd || y >= bottomBandStart) {
@@ -354,7 +364,6 @@ class FontAndLayoutAnalyzer {
                 }
             }
 
-            // Vertical stroke runs (crossbar thickness vs vertical stem modulation)
             for (x in 0 until w step max(1, w / 16)) {
                 var vRun = 0
                 for (y in 0 until h) {
@@ -385,7 +394,6 @@ class FontAndLayoutAnalyzer {
         }
         val normalizedStrokeRatio = medianHRun / medianLineHeightPx.coerceAtLeast(8f)
 
-        // Stroke weight classification combining normalized stem thickness and glyph fill density
         val weightScore = normalizedStrokeRatio * 1.8f + strokeDensity * 0.65f
         val strokeWeight = when {
             weightScore >= 0.42f || (strokeDensity >= 0.33f && normalizedStrokeRatio >= 0.125f) -> StrokeWeight.BOLD
@@ -393,10 +401,6 @@ class FontAndLayoutAnalyzer {
             else -> StrokeWeight.REGULAR
         }
 
-        // Stroke modulation & serif terminal analysis:
-        // Sans-serif (Noto Sans / Ebrima) has uniform horizontal & vertical stroke widths (low CV).
-        // Serif / Washra (Abyssinica SIL / Noto Serif / Nyala) has strong horizontal-to-vertical contrast
-        // and flared serif terminals at top/bottom bands.
         val hMean = horizontalRunLengths.average().takeIf { !it.isNaN() && it > 0.0 } ?: 2.0
         val hVariance = if (horizontalRunLengths.size > 4) {
             horizontalRunLengths.sumOf { (it - hMean) * (it - hMean) } / horizontalRunLengths.size
@@ -408,7 +412,6 @@ class FontAndLayoutAnalyzer {
         val vMean = verticalRunLengths.average().takeIf { !it.isNaN() && it > 0.0 } ?: hMean
         val hvContrast = (abs(hMean - vMean) / max(hMean, vMean)).toFloat()
 
-        // Normalize terminal ink (36% of height) vs mid-stem ink (36% of height)
         val terminalFlareRatio = if (midStemInk > 0) {
             (topBottomTerminalInk.toFloat() / midStemInk.toFloat()).coerceIn(0.3f, 2.0f)
         } else {
@@ -418,18 +421,25 @@ class FontAndLayoutAnalyzer {
         val serifModulationScore = (hCv * 0.45f + hvContrast * 0.30f + (terminalFlareRatio - 0.55f) * 0.35f)
             .coerceIn(0f, 1f)
 
-        // Estimate core x-height / body proportion
         val wordHeights = sampleWords.map { it.bboxPx.height().toFloat() }
         val minCoreH = wordHeights.minOrNull() ?: medianLineHeightPx
-        val xHeightRatio = (minCoreH / medianLineHeightPx).coerceIn(0.55f, 0.95f)
+        val xHeightRatio = (minCoreH / medianLineHeightPx).coerceIn(0.50f, 0.95f)
 
-        val matchedFamily = when {
-            // Strong calligraphic contrast & flared terminals -> Washra / Abyssinica SIL classic book font
-            serifModulationScore >= 0.56f && strokeWeight != StrokeWeight.BOLD -> AmharicFontFamily.ABYSSINICA_SIL
-            // Moderate serif modulation -> Noto Serif Ethiopic (Nyala book press match)
-            serifModulationScore >= 0.38f -> AmharicFontFamily.NOTO_SERIF_ETHIOPIC
-            // Low stroke modulation, monolinear geometry -> Noto Sans Ethiopic (Ebrima / modern textbook match)
-            else -> AmharicFontFamily.NOTO_SANS_ETHIOPIC
+        val matchedFamily = when (dominantScript) {
+            ScriptType.AMHARIC_GEEZ -> when {
+                serifModulationScore >= 0.56f && strokeWeight != StrokeWeight.BOLD -> AmharicFontFamily.ABYSSINICA_SIL
+                serifModulationScore >= 0.38f -> AmharicFontFamily.NOTO_SERIF_ETHIOPIC
+                else -> AmharicFontFamily.NOTO_SANS_ETHIOPIC
+            }
+            ScriptType.ARABIC -> when {
+                serifModulationScore >= 0.54f -> AmharicFontFamily.AMIRI_ARABIC
+                serifModulationScore >= 0.37f -> AmharicFontFamily.NOTO_NASKH_ARABIC
+                else -> AmharicFontFamily.NOTO_SANS_ARABIC
+            }
+            ScriptType.ENGLISH_LATIN -> when {
+                serifModulationScore >= 0.40f -> AmharicFontFamily.PT_SERIF_LATIN
+                else -> AmharicFontFamily.PT_SANS_LATIN
+            }
         }
 
         return DetectedFontStyle(
@@ -441,6 +451,12 @@ class FontAndLayoutAnalyzer {
             serifModulationScore = serifModulationScore,
             xHeightRatio = xHeightRatio
         )
+    }
+
+    private fun defaultFontForScript(script: ScriptType): AmharicFontFamily = when (script) {
+        ScriptType.AMHARIC_GEEZ -> AmharicFontFamily.NOTO_SERIF_ETHIOPIC
+        ScriptType.ARABIC -> AmharicFontFamily.NOTO_NASKH_ARABIC
+        ScriptType.ENGLISH_LATIN -> AmharicFontFamily.PT_SERIF_LATIN
     }
 
     private fun estimateMargins(
@@ -465,10 +481,6 @@ class FontAndLayoutAnalyzer {
         )
     }
 
-    /**
-     * Detects 1, 2, or 3 vertical text columns by projecting narrow body text blocks onto a
-     * horizontal occupancy histogram in the central [0.22 .. 0.78] band of the page.
-     */
     private fun detectColumns(
         blocks: List<RawOcrBlock>,
         pageW: Int,
@@ -478,7 +490,6 @@ class FontAndLayoutAnalyzer {
         val contentRight = (1f - margins.right).coerceAtLeast(contentLeft + 0.2f)
         val contentSpan = contentRight - contentLeft
 
-        // Candidate column blocks exclude full-width headers/titles
         val columnCandidates = blocks.filter { b ->
             val normW = b.bboxPx.width().toFloat() / pageW
             normW < contentSpan * 0.62f && b.lines.size >= 2
@@ -498,7 +509,6 @@ class FontAndLayoutAnalyzer {
             }
         }
 
-        // Look for an empty vertical gutter in the interior of the page [30% .. 70%]
         val searchStart = (bins * 0.30f).roundToInt()
         val searchEnd = (bins * 0.70f).roundToInt()
         val gutters = mutableListOf<Float>()
@@ -509,7 +519,7 @@ class FontAndLayoutAnalyzer {
                 if (runStart < 0) runStart = i
             } else if (runStart >= 0) {
                 val runLen = i - runStart
-                if (runLen >= 3) { // At least 1.5% page width empty vertical gutter
+                if (runLen >= 3) {
                     gutters.add(((runStart + i) * 0.5f) / bins)
                 }
                 runStart = -1
@@ -523,7 +533,6 @@ class FontAndLayoutAnalyzer {
             return listOf(contentLeft..contentRight)
         }
 
-        // Verify both sides of the primary gutter actually have text blocks
         val splitX = gutters.minByOrNull { abs(it - 0.5f) } ?: return listOf(contentLeft..contentRight)
         val leftSideCount = columnCandidates.count { (it.bboxPx.centerX().toFloat() / pageW) < splitX }
         val rightSideCount = columnCandidates.count { (it.bboxPx.centerX().toFloat() / pageW) > splitX }
@@ -566,7 +575,6 @@ class FontAndLayoutAnalyzer {
         val sizeRatio = blockMedianH / medianBodyLineHeightPx.coerceAtLeast(1f)
         val combinedText = lines.joinToString(" ") { it.text }.trim()
 
-        // Running page header or page number footer
         if (lines.size == 1 && combinedText.length <= 36) {
             if (normRect.bottom < 0.09f || normRect.top > 0.91f) {
                 return BlockRole.HEADER_FOOTER
@@ -586,13 +594,13 @@ class FontAndLayoutAnalyzer {
         lines: List<OcrLineElement>,
         colStart: Float,
         colEnd: Float,
-        role: BlockRole
+        role: BlockRole,
+        isRtl: Boolean
     ): ParagraphAlignment {
-        if (lines.isEmpty()) return ParagraphAlignment.LEFT
+        if (lines.isEmpty()) return if (isRtl) ParagraphAlignment.RIGHT else ParagraphAlignment.LEFT
         val colWidth = (colEnd - colStart).coerceAtLeast(0.15f)
         val colCenter = (colStart + colEnd) * 0.5f
 
-        // Single or two-line centered titles/headings
         val avgCenterOffset = lines.map { abs(it.bbox.centerX - colCenter) }.average().toFloat()
         val avgLeftGap = lines.map { (it.bbox.left - colStart).coerceAtLeast(0f) }.average().toFloat()
         val avgRightGap = lines.map { (colEnd - it.bbox.right).coerceAtLeast(0f) }.average().toFloat()
@@ -601,14 +609,22 @@ class FontAndLayoutAnalyzer {
             return ParagraphAlignment.CENTER
         }
 
-        // Multi-line paragraph justification check (all lines except last reach close to both column edges)
         if (lines.size >= 3 && role == BlockRole.BODY) {
             val fullLines = lines.dropLast(1)
-            val leftVariance = fullLines.map { it.bbox.left }.maxOrNull()!! - fullLines.map { it.bbox.left }.minOrNull()!!
+            val leftAlignedCount = fullLines.count { (it.bbox.left - colStart) < colWidth * 0.075f }
             val rightAlignedCount = fullLines.count { (colEnd - it.bbox.right) < colWidth * 0.075f }
-            if (rightAlignedCount >= (fullLines.size * 0.7f).roundToInt() && leftVariance < colWidth * 0.10f) {
+            val thresholdCount = (fullLines.size * 0.7f).roundToInt()
+            if (leftAlignedCount >= thresholdCount && rightAlignedCount >= thresholdCount) {
                 return ParagraphAlignment.JUSTIFIED
             }
+        }
+
+        // Arabic paragraphs naturally align to the RIGHT margin unless centered or justified
+        if (isRtl) {
+            if (avgLeftGap < colWidth * 0.04f && avgRightGap > colWidth * 0.14f) {
+                return ParagraphAlignment.LEFT
+            }
+            return ParagraphAlignment.RIGHT
         }
 
         if (avgRightGap < colWidth * 0.04f && avgLeftGap > colWidth * 0.14f) {
@@ -621,18 +637,21 @@ class FontAndLayoutAnalyzer {
     private fun computeFirstLineIndentRatio(
         lines: List<OcrLineElement>,
         alignment: ParagraphAlignment,
-        colBounds: ClosedFloatingPointRange<Float>
+        colBounds: ClosedFloatingPointRange<Float>,
+        isRtl: Boolean
     ): Float {
-        if (lines.size < 2 || (alignment != ParagraphAlignment.LEFT && alignment != ParagraphAlignment.JUSTIFIED)) {
-            return 0f
-        }
+        if (lines.size < 2 || alignment == ParagraphAlignment.CENTER) return 0f
         val colWidth = (colBounds.endInclusive - colBounds.start).coerceAtLeast(0.2f)
-        val restLeft = lines.drop(1).minOf { it.bbox.left }
-        val indentDiff = lines.first().bbox.left - restLeft
-        return if (indentDiff > colWidth * 0.03f && indentDiff < colWidth * 0.20f) {
-            indentDiff / colWidth
+
+        return if (isRtl) {
+            // RTL first-line indent is inset inward from the RIGHT margin
+            val restRight = lines.drop(1).maxOf { it.bbox.right }
+            val indentDiff = restRight - lines.first().bbox.right
+            if (indentDiff > colWidth * 0.03f && indentDiff < colWidth * 0.20f) indentDiff / colWidth else 0f
         } else {
-            0f
+            val restLeft = lines.drop(1).minOf { it.bbox.left }
+            val indentDiff = lines.first().bbox.left - restLeft
+            if (indentDiff > colWidth * 0.03f && indentDiff < colWidth * 0.20f) indentDiff / colWidth else 0f
         }
     }
 
@@ -655,11 +674,9 @@ class FontAndLayoutAnalyzer {
 
         for (rect in candidateRectsPx) {
             val areaRatio = (rect.width().toFloat() * rect.height().toFloat()) / pageArea
-            // Keep meaningful illustrations/diagrams (at least 2.5% of page area, not whole-page border noise)
             if (areaRatio < 0.025f || areaRatio > 0.82f) continue
 
             val normRect = rect.toNormalized(pageW, pageH)
-            // Skip if heavily overlapping recognized text paragraphs
             val overlapsText = textBlocks.any { tb -> overlapRatio(normRect, tb.bbox) > 0.35f }
             if (overlapsText) continue
 
@@ -703,9 +720,11 @@ class FontAndLayoutAnalyzer {
         return interArea / minArea
     }
 
-    private fun computeDominantStyle(blocks: List<DocumentTextBlock>): DetectedFontStyle {
+    private fun computeDominantStyle(blocks: List<DocumentTextBlock>, pageScript: ScriptType): DetectedFontStyle {
         val bodyBlocks = blocks.filter { it.role == BlockRole.BODY }.ifEmpty { blocks }
-        if (bodyBlocks.isEmpty()) return DetectedFontStyle()
+        if (bodyBlocks.isEmpty()) {
+            return DetectedFontStyle(fontFamily = defaultFontForScript(pageScript))
+        }
 
         val familyScores = mutableMapOf<AmharicFontFamily, Int>()
         val weightScores = mutableMapOf<StrokeWeight, Int>()
@@ -722,7 +741,7 @@ class FontAndLayoutAnalyzer {
             totalChars += weight
         }
 
-        val dominantFamily = familyScores.maxByOrNull { it.value }?.key ?: AmharicFontFamily.NOTO_SERIF_ETHIOPIC
+        val dominantFamily = familyScores.maxByOrNull { it.value }?.key ?: defaultFontForScript(pageScript)
         val dominantWeight = weightScores.maxByOrNull { it.value }?.key ?: StrokeWeight.REGULAR
         val avgSize = if (totalChars > 0) weightedFontSize / totalChars else 11.5f
         val avgSpacing = if (totalChars > 0) weightedLineSpacing / totalChars else 1.25f

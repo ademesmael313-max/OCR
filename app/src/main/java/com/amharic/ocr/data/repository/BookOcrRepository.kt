@@ -327,7 +327,11 @@ class BookOcrRepository(
                     }
 
                     ensureActive()
-                    onProgress(oneBased, total, "Recognizing Amharic fidels — page $oneBased of $total...")
+                    onProgress(
+                        oneBased,
+                        total,
+                        "Recognizing ${config.languageMode.shortBadge} text — page $oneBased of $total..."
+                    )
 
                     database.pageDao().updatePage(
                         page.copy(
@@ -344,7 +348,7 @@ class BookOcrRepository(
                     val layoutDoc = ocrEngine.recognizeAndAnalyzePage(
                         preprocessed = preprocessed,
                         pageIndex = page.pageIndex,
-                        includeEnglish = config.includeEnglishSecondary,
+                        languageMode = config.languageMode,
                         figuresOutputDir = figuresOutDir
                     )
 
@@ -432,7 +436,16 @@ class BookOcrRepository(
         val layout = decodeLayout(page.layoutJson) ?: return@withContext
 
         val updatedBlocks = layout.textBlocks.map { block ->
-            if (block.id == blockId) block.copy(text = updatedText) else block
+            if (block.id == blockId) {
+                val newScript = com.amharic.ocr.ocr.EthiopicTextNormalizer.detectDominantScript(
+                    updatedText,
+                    fallback = block.dominantScript
+                )
+                val newRtl = com.amharic.ocr.ocr.EthiopicTextNormalizer.isPredominantlyRtl(updatedText)
+                block.copy(text = updatedText, dominantScript = newScript, isRtl = newRtl)
+            } else {
+                block
+            }
         }
         val updatedLayout = layout.copy(textBlocks = updatedBlocks)
         database.pageDao().updatePage(
@@ -468,16 +481,27 @@ class BookOcrRepository(
         } else {
             val templateStyle = layout.dominantFontStyle
             paragraphs.mapIndexed { idx, paraText ->
+                val detectedScript = com.amharic.ocr.ocr.EthiopicTextNormalizer.detectDominantScript(
+                    paraText,
+                    fallback = layout.dominantScript
+                )
+                val isRtlPara = com.amharic.ocr.ocr.EthiopicTextNormalizer.isPredominantlyRtl(paraText)
                 val existingMatch = existingOrdered.getOrNull(idx)
                 existingMatch?.copy(
                     readingOrder = idx,
-                    text = paraText
+                    text = paraText,
+                    dominantScript = detectedScript,
+                    isRtl = isRtlPara
                 ) ?: DocumentTextBlock(
                     id = "p${page.pageIndex}_edit_$idx",
                     readingOrder = idx,
                     columnIndex = 0,
                     role = com.amharic.ocr.model.BlockRole.BODY,
-                    alignment = com.amharic.ocr.model.ParagraphAlignment.JUSTIFIED,
+                    alignment = if (isRtlPara) {
+                        com.amharic.ocr.model.ParagraphAlignment.RIGHT
+                    } else {
+                        com.amharic.ocr.model.ParagraphAlignment.JUSTIFIED
+                    },
                     bbox = com.amharic.ocr.model.NormalizedRect(
                         left = layout.margins.left,
                         top = (layout.margins.top + idx * 0.12f).coerceAtMost(0.85f),
@@ -486,7 +510,9 @@ class BookOcrRepository(
                     ),
                     text = paraText,
                     confidence = 100f,
-                    style = templateStyle
+                    style = templateStyle,
+                    dominantScript = detectedScript,
+                    isRtl = isRtlPara
                 )
             }
         }

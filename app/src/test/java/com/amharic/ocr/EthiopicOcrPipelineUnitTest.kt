@@ -5,12 +5,16 @@ import com.amharic.ocr.model.BlockRole
 import com.amharic.ocr.model.DetectedFontStyle
 import com.amharic.ocr.model.DocumentTextBlock
 import com.amharic.ocr.model.NormalizedRect
+import com.amharic.ocr.model.OcrLanguageMode
 import com.amharic.ocr.model.PageLayoutDocument
 import com.amharic.ocr.model.PageStyleOverride
 import com.amharic.ocr.model.ParagraphAlignment
+import com.amharic.ocr.model.ScriptType
 import com.amharic.ocr.model.StrokeWeight
+import com.amharic.ocr.ocr.ArabicPdfBiDiShaper
 import com.amharic.ocr.ocr.EthiopicTextNormalizer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -34,7 +38,42 @@ class EthiopicOcrPipelineUnitTest {
     }
 
     @Test
-    fun pageStyleOverrideScalesHeadingsAndPreservesHierarchy() {
+    fun detectsArabicEnglishAndAmharicScriptsAndRtlDirection() {
+        val arabicText = "القراءة مفتاح المعرفة والعلوم الحديثة؟"
+        val englishText = "Modern Optical Character Recognition for Scanned Books."
+        val amharicText = "የኢትዮጵያ ታሪክና ሥነ ጽሑፍ።"
+
+        assertEquals(ScriptType.ARABIC, EthiopicTextNormalizer.detectDominantScript(arabicText))
+        assertTrue(EthiopicTextNormalizer.isPredominantlyRtl(arabicText))
+
+        assertEquals(ScriptType.ENGLISH_LATIN, EthiopicTextNormalizer.detectDominantScript(englishText))
+        assertFalse(EthiopicTextNormalizer.isPredominantlyRtl(englishText))
+
+        assertEquals(ScriptType.AMHARIC_GEEZ, EthiopicTextNormalizer.detectDominantScript(amharicText))
+        assertFalse(EthiopicTextNormalizer.isPredominantlyRtl(amharicText))
+    }
+
+    @Test
+    fun shapesArabicLigaturesAndContextualFormsAndPreservesLtrNumbersForPdf() {
+        // "سلام" = Seen(init \uFEB3) + Lam+Alef(fina \uFEFC) + Meem(iso \uFEE1)
+        val shapedLogical = ArabicPdfBiDiShaper.shapeLogicalArabic("سلام")
+        assertEquals("\uFEB3\uFEFC\uFEE1", shapedLogical)
+
+        // Visual order for RTL PDF showText reverses RTL glyph sequence while keeping "2026" LTR!
+        val visualMixed = ArabicPdfBiDiShaper.shapeAndOrderLineForPdf("عام 2026", baseRtl = true)
+        assertTrue(visualMixed.startsWith("2026 "))
+    }
+
+    @Test
+    fun languageModesIncludeAmharicEnglishAndArabicCombinations() {
+        assertEquals("amh+eng+ara", OcrLanguageMode.ALL_THREE_MIXED.tesseractSpec)
+        assertEquals("ara+eng", OcrLanguageMode.ARABIC_ENGLISH.tesseractSpec)
+        assertEquals("ara", OcrLanguageMode.ARABIC_ONLY.tesseractSpec)
+        assertEquals("eng", OcrLanguageMode.ENGLISH_ONLY.tesseractSpec)
+    }
+
+    @Test
+    fun pageStyleOverrideScalesHeadingsAndPreservesMultiScriptFontSafety() {
         val titleBlock = DocumentTextBlock(
             id = "b0",
             readingOrder = 0,
@@ -48,29 +87,33 @@ class EthiopicOcrPipelineUnitTest {
                 fontFamily = AmharicFontFamily.NOTO_SERIF_ETHIOPIC,
                 strokeWeight = StrokeWeight.REGULAR,
                 estimatedFontSizePt = 18f
-            )
+            ),
+            dominantScript = ScriptType.AMHARIC_GEEZ
         )
-        val bodyBlock = DocumentTextBlock(
+        val arabicQuoteBlock = DocumentTextBlock(
             id = "b1",
             readingOrder = 1,
             columnIndex = 0,
             role = BlockRole.BODY,
-            alignment = ParagraphAlignment.JUSTIFIED,
-            bbox = NormalizedRect(0.1f, 0.18f, 0.9f, 0.55f),
-            text = "ይህ የሙከራ አንቀጽ ነው።",
-            confidence = 89f,
+            alignment = ParagraphAlignment.RIGHT,
+            bbox = NormalizedRect(0.1f, 0.18f, 0.9f, 0.35f),
+            text = "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ",
+            confidence = 90f,
             style = DetectedFontStyle(
-                fontFamily = AmharicFontFamily.NOTO_SERIF_ETHIOPIC,
+                fontFamily = AmharicFontFamily.AMIRI_ARABIC,
                 strokeWeight = StrokeWeight.REGULAR,
-                estimatedFontSizePt = 11.5f
-            )
+                estimatedFontSizePt = 12f
+            ),
+            dominantScript = ScriptType.ARABIC,
+            isRtl = true
         )
 
         val doc = PageLayoutDocument(
             pageIndex = 0,
             sourceWidthPx = 1800,
             sourceHeightPx = 2500,
-            textBlocks = listOf(titleBlock, bodyBlock),
+            dominantScript = ScriptType.AMHARIC_GEEZ,
+            textBlocks = listOf(titleBlock, arabicQuoteBlock),
             styleOverride = PageStyleOverride(
                 fontFamilyOverride = AmharicFontFamily.ABYSSINICA_SIL,
                 baseFontSizePtOverride = 12f
@@ -78,11 +121,12 @@ class EthiopicOcrPipelineUnitTest {
         )
 
         val effectiveTitle = doc.effectiveBlockStyle(titleBlock)
-        val effectiveBody = doc.effectiveBlockStyle(bodyBlock)
+        val effectiveArabic = doc.effectiveBlockStyle(arabicQuoteBlock)
 
+        // Amharic block adopts Abyssinica SIL override, while inline Arabic block safely keeps Amiri!
         assertEquals(AmharicFontFamily.ABYSSINICA_SIL, effectiveTitle.fontFamily)
+        assertEquals(AmharicFontFamily.AMIRI_ARABIC, effectiveArabic.fontFamily)
         assertEquals(StrokeWeight.BOLD, effectiveTitle.strokeWeight)
-        assertTrue(effectiveTitle.estimatedFontSizePt > effectiveBody.estimatedFontSizePt)
-        assertEquals(12f, effectiveBody.estimatedFontSizePt, 0.01f)
+        assertTrue(effectiveTitle.estimatedFontSizePt > effectiveArabic.estimatedFontSizePt)
     }
 }

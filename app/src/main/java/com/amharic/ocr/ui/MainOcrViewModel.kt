@@ -242,7 +242,7 @@ class MainOcrViewModel(application: Application) : AndroidViewModel(application)
     fun saveBlockTextEdit(pageId: String, blockId: String, updatedText: String) {
         viewModelScope.launch {
             repository.updateBlockText(pageId, blockId, updatedText)
-            _uiMessage.value = MainUiMessage("Saved Amharic text correction.")
+            _uiMessage.value = MainUiMessage("Saved text correction.")
         }
     }
 

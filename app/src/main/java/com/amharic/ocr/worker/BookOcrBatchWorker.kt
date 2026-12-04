@@ -70,7 +70,7 @@ class BookOcrBatchWorker(
 
         return try {
             runCatching {
-                setForeground(createForegroundInfo(1, 1, "Initializing Amharic OCR engine..."))
+                setForeground(createForegroundInfo(1, 1, "Initializing Multi-Script OCR engine..."))
             }
 
             repository.processPendingPagesForProject(projectId) { currentPage, totalPages, stageLabel ->
