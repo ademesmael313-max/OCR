@@ -16,6 +16,7 @@ import com.amharic.ocr.model.ExportFormat
 import com.amharic.ocr.model.OcrAppError
 import com.amharic.ocr.model.PageLayoutDocument
 import com.amharic.ocr.model.PageProcessingStatus
+import com.amharic.ocr.model.PageRangeParser
 import com.amharic.ocr.model.PageStyleOverride
 import com.amharic.ocr.model.PreprocessingConfig
 import com.amharic.ocr.model.ProjectStatus
@@ -576,28 +577,28 @@ class BookOcrRepository(
 
     /**
      * Generates the requested `.docx` or `.pdf` document in private storage (`files/exports/`)
-     * for either the entire book (`onlyPageIndex == null`) or a single page (`onlyPageIndex != null`),
-     * and updates the project's last-exported path for instant sharing or saving to Downloads.
+     * for either the entire book (`selectedPageIndices == null`) or an explicit set of 1, 2, or N
+     * selected pages (`selectedPageIndices != null`), and updates the project's last-exported path.
      */
     suspend fun exportProject(
         projectId: String,
         format: ExportFormat,
-        onlyPageIndex: Int? = null,
+        selectedPageIndices: Set<Int>? = null,
         onPageProgress: ((Int, Int) -> Unit)? = null
     ): File = withContext(Dispatchers.IO) {
         val project = database.projectDao().getProject(projectId)
             ?: throw OcrAppError.CorruptedDocumentException("Project not found.")
         val allPages = database.pageDao().getPagesForProject(projectId)
-        val filteredPages = if (onlyPageIndex != null) {
-            allPages.filter { it.pageIndex == onlyPageIndex }
+        val filteredPages = if (selectedPageIndices != null) {
+            allPages.filter { it.pageIndex in selectedPageIndices }
         } else {
             allPages
         }
         val layouts = filteredPages.mapNotNull { decodeLayout(it.layoutJson) }
 
         if (layouts.isEmpty()) {
-            val msg = if (onlyPageIndex != null) {
-                "Page ${onlyPageIndex + 1} has not finished OCR recognition yet."
+            val msg = if (selectedPageIndices != null) {
+                "None of the selected page(s) have finished OCR recognition yet."
             } else {
                 "No recognized pages available to export yet."
             }
@@ -607,15 +608,19 @@ class BookOcrRepository(
         val exportsDir = File(context.filesDir, "exports").apply { mkdirs() }
         val baseSafeTitle = storageHelper.sanitizeFileName(project.title, format.extension)
             .substringBeforeLast('.')
-        val pageTag = if (onlyPageIndex != null) "_Page_${onlyPageIndex + 1}" else ""
+        val pageTag = if (selectedPageIndices != null && selectedPageIndices.isNotEmpty()) {
+            "_" + PageRangeParser.formatZeroBasedIndicesCompact(selectedPageIndices)
+        } else {
+            ""
+        }
         val suffix = when (format) {
             ExportFormat.DOCX -> ""
             ExportFormat.PDF_RECONSTRUCTED -> "_Reconstructed"
             ExportFormat.PDF_SANDWICH_HYBRID -> "_SearchableScan"
         }
         val outFile = File(exportsDir, "${baseSafeTitle}${pageTag}${suffix}.${format.extension}")
-        val exportTitle = if (onlyPageIndex != null) {
-            "${project.title} — Page ${onlyPageIndex + 1}"
+        val exportTitle = if (selectedPageIndices != null && selectedPageIndices.isNotEmpty()) {
+            "${project.title} — ${PageRangeParser.formatZeroBasedIndicesCompact(selectedPageIndices).replace('_', ' ')}"
         } else {
             project.title
         }

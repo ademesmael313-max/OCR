@@ -26,6 +26,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.amharic.ocr.model.ExportFormat
 import com.amharic.ocr.model.ExportScope
+import com.amharic.ocr.model.PageRangeParser
 import com.amharic.ocr.ui.AppScreen
 import com.amharic.ocr.ui.MainOcrViewModel
 import com.amharic.ocr.ui.screens.BookReviewAndExportScreen
@@ -58,6 +59,7 @@ class MainActivity : ComponentActivity() {
                 val snackbarHostState = remember { SnackbarHostState() }
                 var pendingCustomSaveFormat by remember { mutableStateOf<ExportFormat?>(null) }
                 var pendingCustomSaveScope by remember { mutableStateOf(ExportScope.ENTIRE_BOOK) }
+                var pendingCustomSelectedPages by remember { mutableStateOf<Set<Int>>(emptySet()) }
 
                 LaunchedEffect(uiMessage) {
                     val msg = uiMessage
@@ -91,8 +93,9 @@ class MainActivity : ComponentActivity() {
                 ) { uri ->
                     val fmt = pendingCustomSaveFormat
                     val scope = pendingCustomSaveScope
+                    val pagesSel = pendingCustomSelectedPages
                     if (uri != null && fmt != null) {
-                        vm.generateAndSaveToCustomSafUri(fmt, scope, uri)
+                        vm.generateAndSaveToCustomSafUri(fmt, scope, pagesSel, uri)
                     }
                     pendingCustomSaveFormat = null
                 }
@@ -102,8 +105,9 @@ class MainActivity : ComponentActivity() {
                 ) { uri ->
                     val fmt = pendingCustomSaveFormat
                     val scope = pendingCustomSaveScope
+                    val pagesSel = pendingCustomSelectedPages
                     if (uri != null && fmt != null) {
-                        vm.generateAndSaveToCustomSafUri(fmt, scope, uri)
+                        vm.generateAndSaveToCustomSafUri(fmt, scope, pagesSel, uri)
                     }
                     pendingCustomSaveFormat = null
                 }
@@ -183,20 +187,22 @@ class MainActivity : ComponentActivity() {
                                 onApplyStyleOverride = { pageId, fam, weight, pt, align, spacing, allPages ->
                                     vm.applyPageOrBookStyleOverride(pageId, fam, weight, pt, align, spacing, allPages)
                                 },
-                                onSaveToDownloads = { fmt, scope ->
-                                    vm.generateAndSaveToDownloads(fmt, scope)
+                                onSaveToDownloads = { fmt, scope, selectedSet ->
+                                    vm.generateAndSaveToDownloads(fmt, scope, selectedSet)
                                 },
-                                onShareExport = { fmt, scope ->
-                                    vm.generateAndShare(context, fmt, scope)
+                                onShareExport = { fmt, scope, selectedSet ->
+                                    vm.generateAndShare(context, fmt, scope, selectedSet)
                                 },
-                                onSaveToCustomFolder = { fmt, scope ->
+                                onSaveToCustomFolder = { fmt, scope, selectedSet ->
                                     pendingCustomSaveFormat = fmt
                                     pendingCustomSaveScope = scope
+                                    pendingCustomSelectedPages = selectedSet
                                     val baseTitle = activeProject?.title ?: "Book_OCR"
-                                    val titleWithScope = if (scope == ExportScope.CURRENT_PAGE_ONLY) {
-                                        "${baseTitle}_Page_${selectedPageIndex + 1}"
-                                    } else {
-                                        baseTitle
+                                    val titleWithScope = when (scope) {
+                                        ExportScope.ENTIRE_BOOK -> baseTitle
+                                        ExportScope.CURRENT_PAGE_ONLY -> "${baseTitle}_Page_${selectedPageIndex + 1}"
+                                        ExportScope.SELECTED_PAGES ->
+                                            "${baseTitle}_${PageRangeParser.formatZeroBasedIndicesCompact(selectedSet)}"
                                     }
                                     val suggestedName = vm.repository.storageHelper.sanitizeFileName(
                                         titleWithScope,

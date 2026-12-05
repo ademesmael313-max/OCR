@@ -9,6 +9,7 @@ import com.amharic.ocr.model.ExportScope
 import com.amharic.ocr.model.NormalizedRect
 import com.amharic.ocr.model.OcrLanguageMode
 import com.amharic.ocr.model.PageLayoutDocument
+import com.amharic.ocr.model.PageRangeParser
 import com.amharic.ocr.model.PageStyleOverride
 import com.amharic.ocr.model.ParagraphAlignment
 import com.amharic.ocr.model.ScriptType
@@ -151,8 +152,19 @@ class EthiopicOcrPipelineUnitTest {
     }
 
     @Test
-    fun exportScopesAndFormatsCoverEntireBookAndCurrentPageOnly() {
-        assertEquals(listOf(ExportScope.ENTIRE_BOOK, ExportScope.CURRENT_PAGE_ONLY), ExportScope.entries)
+    fun exportScopesAndPageRangeParserSupportOneTwoOrCustomSelectedPages() {
+        assertEquals(
+            listOf(ExportScope.ENTIRE_BOOK, ExportScope.CURRENT_PAGE_ONLY, ExportScope.SELECTED_PAGES),
+            ExportScope.entries
+        )
+
+        // Single page ("2"), two pages ("1, 3"), and range ("2-4") parsing -> 0-based indices
+        assertEquals(setOf(1), PageRangeParser.parseOneBasedSelection("2", maxPages = 10))
+        assertEquals(setOf(0, 2), PageRangeParser.parseOneBasedSelection("1, 3", maxPages = 10))
+        assertEquals(setOf(0, 1, 4), PageRangeParser.parseOneBasedSelection("1-2, 5", maxPages = 10))
+        assertEquals("Page_2", PageRangeParser.formatZeroBasedIndicesCompact(setOf(1)))
+        assertEquals("Pages_1-2_5", PageRangeParser.formatZeroBasedIndicesCompact(setOf(0, 1, 4)))
+
         assertEquals(3, ExportFormat.entries.size)
         assertEquals("docx", ExportFormat.DOCX.extension)
         assertEquals("pdf", ExportFormat.PDF_RECONSTRUCTED.extension)
