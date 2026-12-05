@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.amharic.ocr.model.ExportFormat
+import com.amharic.ocr.model.ExportScope
 import com.amharic.ocr.ui.AppScreen
 import com.amharic.ocr.ui.MainOcrViewModel
 import com.amharic.ocr.ui.screens.BookReviewAndExportScreen
@@ -56,6 +57,7 @@ class MainActivity : ComponentActivity() {
 
                 val snackbarHostState = remember { SnackbarHostState() }
                 var pendingCustomSaveFormat by remember { mutableStateOf<ExportFormat?>(null) }
+                var pendingCustomSaveScope by remember { mutableStateOf(ExportScope.ENTIRE_BOOK) }
 
                 LaunchedEffect(uiMessage) {
                     val msg = uiMessage
@@ -88,8 +90,9 @@ class MainActivity : ComponentActivity() {
                     contract = ActivityResultContracts.CreateDocument(ExportFormat.DOCX.mimeType)
                 ) { uri ->
                     val fmt = pendingCustomSaveFormat
+                    val scope = pendingCustomSaveScope
                     if (uri != null && fmt != null) {
-                        vm.generateAndSaveToCustomSafUri(fmt, uri)
+                        vm.generateAndSaveToCustomSafUri(fmt, scope, uri)
                     }
                     pendingCustomSaveFormat = null
                 }
@@ -98,8 +101,9 @@ class MainActivity : ComponentActivity() {
                     contract = ActivityResultContracts.CreateDocument(ExportFormat.PDF_RECONSTRUCTED.mimeType)
                 ) { uri ->
                     val fmt = pendingCustomSaveFormat
+                    val scope = pendingCustomSaveScope
                     if (uri != null && fmt != null) {
-                        vm.generateAndSaveToCustomSafUri(fmt, uri)
+                        vm.generateAndSaveToCustomSafUri(fmt, scope, uri)
                     }
                     pendingCustomSaveFormat = null
                 }
@@ -179,12 +183,25 @@ class MainActivity : ComponentActivity() {
                                 onApplyStyleOverride = { pageId, fam, weight, pt, align, spacing, allPages ->
                                     vm.applyPageOrBookStyleOverride(pageId, fam, weight, pt, align, spacing, allPages)
                                 },
-                                onSaveToDownloads = { fmt -> vm.generateAndSaveToDownloads(fmt) },
-                                onShareExport = { fmt -> vm.generateAndShare(context, fmt) },
-                                onSaveToCustomFolder = { fmt ->
+                                onSaveToDownloads = { fmt, scope ->
+                                    vm.generateAndSaveToDownloads(fmt, scope)
+                                },
+                                onShareExport = { fmt, scope ->
+                                    vm.generateAndShare(context, fmt, scope)
+                                },
+                                onSaveToCustomFolder = { fmt, scope ->
                                     pendingCustomSaveFormat = fmt
-                                    val baseTitle = activeProject?.title ?: "Amharic_Book_OCR"
-                                    val suggestedName = vm.repository.storageHelper.sanitizeFileName(baseTitle, fmt.extension)
+                                    pendingCustomSaveScope = scope
+                                    val baseTitle = activeProject?.title ?: "Book_OCR"
+                                    val titleWithScope = if (scope == ExportScope.CURRENT_PAGE_ONLY) {
+                                        "${baseTitle}_Page_${selectedPageIndex + 1}"
+                                    } else {
+                                        baseTitle
+                                    }
+                                    val suggestedName = vm.repository.storageHelper.sanitizeFileName(
+                                        titleWithScope,
+                                        fmt.extension
+                                    )
                                     if (fmt == ExportFormat.DOCX) {
                                         createDocxLauncher.launch(suggestedName)
                                     } else {

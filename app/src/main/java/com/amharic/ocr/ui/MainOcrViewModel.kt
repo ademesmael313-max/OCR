@@ -12,6 +12,7 @@ import com.amharic.ocr.data.local.BookPageEntity
 import com.amharic.ocr.data.local.BookProjectEntity
 import com.amharic.ocr.model.AmharicFontFamily
 import com.amharic.ocr.model.ExportFormat
+import com.amharic.ocr.model.ExportScope
 import com.amharic.ocr.model.OcrAppError
 import com.amharic.ocr.model.PageLayoutDocument
 import com.amharic.ocr.model.PageStyleOverride
@@ -284,12 +285,24 @@ class MainOcrViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun generateAndSaveToDownloads(format: ExportFormat) {
+    private fun resolveTargetPageIndex(scope: ExportScope): Int? {
+        if (scope == ExportScope.ENTIRE_BOOK) return null
+        val pages = activeProjectPages.value
+        val safeIdx = _selectedPageIndex.value.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
+        return pages.getOrNull(safeIdx)?.pageIndex ?: safeIdx
+    }
+
+    fun generateAndSaveToDownloads(format: ExportFormat, scope: ExportScope = ExportScope.ENTIRE_BOOK) {
         val projId = _activeProjectId.value ?: return
+        val onlyPageIndex = resolveTargetPageIndex(scope)
+        val scopeLabel = if (onlyPageIndex != null) "Page ${onlyPageIndex + 1}" else "entire book"
         viewModelScope.launch {
-            _exportState.value = ExportUiState(isExporting = true, progressMessage = "Building ${format.label}...")
+            _exportState.value = ExportUiState(
+                isExporting = true,
+                progressMessage = "Building ${format.label} ($scopeLabel)..."
+            )
             try {
-                val exported = repository.exportProject(projId, format) { cur, tot ->
+                val exported = repository.exportProject(projId, format, onlyPageIndex) { cur, tot ->
                     _exportState.update {
                         it.copy(progressMessage = "Formatting ${format.label}: page $cur of $tot...")
                     }
@@ -308,12 +321,21 @@ class MainOcrViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun generateAndShare(activityContext: Context, format: ExportFormat) {
+    fun generateAndShare(
+        activityContext: Context,
+        format: ExportFormat,
+        scope: ExportScope = ExportScope.ENTIRE_BOOK
+    ) {
         val projId = _activeProjectId.value ?: return
+        val onlyPageIndex = resolveTargetPageIndex(scope)
+        val scopeLabel = if (onlyPageIndex != null) "Page ${onlyPageIndex + 1}" else "entire book"
         viewModelScope.launch {
-            _exportState.value = ExportUiState(isExporting = true, progressMessage = "Preparing ${format.label} for sharing...")
+            _exportState.value = ExportUiState(
+                isExporting = true,
+                progressMessage = "Preparing ${format.label} ($scopeLabel) for sharing..."
+            )
             try {
-                val exported = repository.exportProject(projId, format) { cur, tot ->
+                val exported = repository.exportProject(projId, format, onlyPageIndex) { cur, tot ->
                     _exportState.update {
                         it.copy(progressMessage = "Building ${format.label}: page $cur of $tot...")
                     }
@@ -331,12 +353,21 @@ class MainOcrViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun generateAndSaveToCustomSafUri(format: ExportFormat, destinationUri: Uri) {
+    fun generateAndSaveToCustomSafUri(
+        format: ExportFormat,
+        scope: ExportScope,
+        destinationUri: Uri
+    ) {
         val projId = _activeProjectId.value ?: return
+        val onlyPageIndex = resolveTargetPageIndex(scope)
+        val scopeLabel = if (onlyPageIndex != null) "Page ${onlyPageIndex + 1}" else "entire book"
         viewModelScope.launch {
-            _exportState.value = ExportUiState(isExporting = true, progressMessage = "Writing ${format.label}...")
+            _exportState.value = ExportUiState(
+                isExporting = true,
+                progressMessage = "Writing ${format.label} ($scopeLabel)..."
+            )
             try {
-                val exported = repository.exportProject(projId, format) { cur, tot ->
+                val exported = repository.exportProject(projId, format, onlyPageIndex) { cur, tot ->
                     _exportState.update {
                         it.copy(progressMessage = "Building ${format.label}: page $cur of $tot...")
                     }
@@ -347,7 +378,7 @@ class MainOcrViewModel(application: Application) : AndroidViewModel(application)
                     lastGeneratedFile = exported,
                     lastGeneratedFormat = format
                 )
-                _uiMessage.value = MainUiMessage("Saved ${format.label} to selected folder.")
+                _uiMessage.value = MainUiMessage("Saved ${format.label} ($scopeLabel) to selected folder.")
             } catch (e: Exception) {
                 _exportState.value = ExportUiState(isExporting = false)
                 _uiMessage.value = MainUiMessage(e.message ?: "Failed to save to custom location.", isError = true)

@@ -49,7 +49,17 @@ Every font and language model is pre-bundled offline inside both `app/src/main/a
 
 ---
 
-## 3. Opening & Building the APK in Android Studio
+## 3. Export Formats & Page Scope
+
+- **Export Scope:** Choose **Entire Book** or **Current Page Only (`P.<n>`)** directly from the Export bottom sheet—even while remaining pages in a large book are still queued or processing.
+- **Export Formats:**
+  1. **Word (`.docx`)** — Editable OOXML document with embedded TrueType fonts, columns, headings, figures, and RTL/LTR BiDi paragraphs.
+  2. **Layout-Matched PDF (`.pdf`)** — Clean reconstructed selectable-text PDF with matched fonts and Arabic contextual glyph shaping.
+  3. **Searchable Scan + Text PDF (`.pdf`)** — Deskewed scan image with an aligned selectable Unicode text layer.
+
+---
+
+## 4. Opening & Building the APK in Android Studio
 
 1. Open **Android Studio Ladybug (2024.2.1+)** or newer and select **Open** $\rightarrow$ choose this repository root.
 2. Allow Gradle Sync to complete (JDK 17 is configured automatically).

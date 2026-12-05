@@ -576,36 +576,54 @@ class BookOcrRepository(
 
     /**
      * Generates the requested `.docx` or `.pdf` document in private storage (`files/exports/`)
+     * for either the entire book (`onlyPageIndex == null`) or a single page (`onlyPageIndex != null`),
      * and updates the project's last-exported path for instant sharing or saving to Downloads.
      */
     suspend fun exportProject(
         projectId: String,
         format: ExportFormat,
+        onlyPageIndex: Int? = null,
         onPageProgress: ((Int, Int) -> Unit)? = null
     ): File = withContext(Dispatchers.IO) {
         val project = database.projectDao().getProject(projectId)
             ?: throw OcrAppError.CorruptedDocumentException("Project not found.")
-        val pages = database.pageDao().getPagesForProject(projectId)
-        val layouts = pages.mapNotNull { decodeLayout(it.layoutJson) }
+        val allPages = database.pageDao().getPagesForProject(projectId)
+        val filteredPages = if (onlyPageIndex != null) {
+            allPages.filter { it.pageIndex == onlyPageIndex }
+        } else {
+            allPages
+        }
+        val layouts = filteredPages.mapNotNull { decodeLayout(it.layoutJson) }
 
         if (layouts.isEmpty()) {
-            throw OcrAppError.CorruptedDocumentException("No recognized pages available to export yet.")
+            val msg = if (onlyPageIndex != null) {
+                "Page ${onlyPageIndex + 1} has not finished OCR recognition yet."
+            } else {
+                "No recognized pages available to export yet."
+            }
+            throw OcrAppError.CorruptedDocumentException(msg)
         }
 
         val exportsDir = File(context.filesDir, "exports").apply { mkdirs() }
         val baseSafeTitle = storageHelper.sanitizeFileName(project.title, format.extension)
             .substringBeforeLast('.')
+        val pageTag = if (onlyPageIndex != null) "_Page_${onlyPageIndex + 1}" else ""
         val suffix = when (format) {
             ExportFormat.DOCX -> ""
             ExportFormat.PDF_RECONSTRUCTED -> "_Reconstructed"
             ExportFormat.PDF_SANDWICH_HYBRID -> "_SearchableScan"
         }
-        val outFile = File(exportsDir, "${baseSafeTitle}${suffix}.${format.extension}")
+        val outFile = File(exportsDir, "${baseSafeTitle}${pageTag}${suffix}.${format.extension}")
+        val exportTitle = if (onlyPageIndex != null) {
+            "${project.title} — Page ${onlyPageIndex + 1}"
+        } else {
+            project.title
+        }
 
         when (format) {
             ExportFormat.DOCX -> {
                 docxExporter.exportBookToDocx(
-                    bookTitle = project.title,
+                    bookTitle = exportTitle,
                     pages = layouts,
                     outputFile = outFile,
                     embedTrueTypeFonts = true,
@@ -620,7 +638,7 @@ class BookOcrRepository(
             }
             ExportFormat.PDF_RECONSTRUCTED -> {
                 pdfExporter.exportBookToPdf(
-                    bookTitle = project.title,
+                    bookTitle = exportTitle,
                     pages = layouts,
                     includeBackgroundScan = false,
                     outputFile = outFile,
@@ -634,9 +652,9 @@ class BookOcrRepository(
                 )
             }
             ExportFormat.PDF_SANDWICH_HYBRID -> {
-                val scanMap = pages.associate { it.pageIndex to it.processedImagePath }
+                val scanMap = filteredPages.associate { it.pageIndex to it.processedImagePath }
                 pdfExporter.exportBookToPdf(
-                    bookTitle = project.title,
+                    bookTitle = exportTitle,
                     pages = layouts,
                     cleanPageImagePaths = scanMap,
                     includeBackgroundScan = true,
