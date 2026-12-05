@@ -67,6 +67,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -106,6 +107,7 @@ import com.amharic.ocr.model.ExportFormat
 import com.amharic.ocr.model.ExportScope
 import com.amharic.ocr.model.PageLayoutDocument
 import com.amharic.ocr.model.PageProcessingStatus
+import com.amharic.ocr.model.PageRangeParser
 import com.amharic.ocr.model.ParagraphAlignment
 import com.amharic.ocr.model.ProjectStatus
 import com.amharic.ocr.model.ScriptType
@@ -156,9 +158,9 @@ fun BookReviewAndExportScreen(
         lineSpacing: Float?,
         applyToAllPages: Boolean
     ) -> Unit,
-    onSaveToDownloads: (ExportFormat, ExportScope) -> Unit,
-    onShareExport: (ExportFormat, ExportScope) -> Unit,
-    onSaveToCustomFolder: (ExportFormat, ExportScope) -> Unit
+    onSaveToDownloads: (ExportFormat, ExportScope, Set<Int>) -> Unit,
+    onShareExport: (ExportFormat, ExportScope, Set<Int>) -> Unit,
+    onSaveToCustomFolder: (ExportFormat, ExportScope, Set<Int>) -> Unit
 ) {
     var viewMode by remember { mutableStateOf(ReviewViewMode.SPLIT_COMPARE) }
     var showStyleOverrideSheet by remember { mutableStateOf(false) }
@@ -417,28 +419,22 @@ fun BookReviewAndExportScreen(
     }
 
     if (showExportSheet) {
-        val isCurrentPageReady = currentPage != null &&
-            (currentPage.status == PageProcessingStatus.COMPLETED || currentPage.status == PageProcessingStatus.EDITED)
         ModalBottomSheet(onDismissRequest = { showExportSheet = false }) {
             ExportOptionsBottomSheet(
                 projectTitle = project?.title ?: "Scanned Book",
-                currentPageNumber = safeIndex + 1,
-                isCurrentPageReady = isCurrentPageReady,
-                completedPagesCount = pages.count {
-                    it.status == PageProcessingStatus.COMPLETED || it.status == PageProcessingStatus.EDITED
-                },
-                totalPagesCount = pages.size,
-                onSaveDownloads = { fmt, scope ->
+                pages = pages,
+                currentPageZeroBased = safeIndex,
+                onSaveDownloads = { fmt, scope, selectedSet ->
                     showExportSheet = false
-                    onSaveToDownloads(fmt, scope)
+                    onSaveToDownloads(fmt, scope, selectedSet)
                 },
-                onShare = { fmt, scope ->
+                onShare = { fmt, scope, selectedSet ->
                     showExportSheet = false
-                    onShareExport(fmt, scope)
+                    onShareExport(fmt, scope, selectedSet)
                 },
-                onSaveCustom = { fmt, scope ->
+                onSaveCustom = { fmt, scope, selectedSet ->
                     showExportSheet = false
-                    onSaveToCustomFolder(fmt, scope)
+                    onSaveToCustomFolder(fmt, scope, selectedSet)
                 }
             )
         }
@@ -1238,29 +1234,59 @@ private fun FontAndStyleOverrideBottomSheet(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ExportOptionsBottomSheet(
     projectTitle: String,
-    currentPageNumber: Int,
-    isCurrentPageReady: Boolean,
-    completedPagesCount: Int,
-    totalPagesCount: Int,
-    onSaveDownloads: (ExportFormat, ExportScope) -> Unit,
-    onShare: (ExportFormat, ExportScope) -> Unit,
-    onSaveCustom: (ExportFormat, ExportScope) -> Unit
+    pages: List<BookPageEntity>,
+    currentPageZeroBased: Int,
+    onSaveDownloads: (ExportFormat, ExportScope, Set<Int>) -> Unit,
+    onShare: (ExportFormat, ExportScope, Set<Int>) -> Unit,
+    onSaveCustom: (ExportFormat, ExportScope, Set<Int>) -> Unit
 ) {
+    val totalPagesCount = pages.size
+    val currentPageNumber = currentPageZeroBased + 1
+    val completedIndices = remember(pages) {
+        pages.filter {
+            it.status == PageProcessingStatus.COMPLETED || it.status == PageProcessingStatus.EDITED
+        }.map { it.pageIndex }.toSet()
+    }
+    val completedPagesCount = completedIndices.size
+    val currentActualPageIndex = pages.getOrNull(currentPageZeroBased)?.pageIndex ?: currentPageZeroBased
+    val isCurrentPageReady = currentActualPageIndex in completedIndices
+
     var selectedScope by remember {
         mutableStateOf(
             if (totalPagesCount <= 1) ExportScope.CURRENT_PAGE_ONLY else ExportScope.ENTIRE_BOOK
         )
     }
+
+    // Interactive multi-page selection state (1 page, 2 pages, ranges, etc.)
+    var customSelectedIndices by remember {
+        mutableStateOf(setOf(currentActualPageIndex))
+    }
+    var rangeInputText by remember {
+        mutableStateOf("$currentPageNumber")
+    }
+
     var selectedFormatIndex by remember { mutableIntStateOf(0) }
     val formats = ExportFormat.entries
     val activeFormat = formats[selectedFormatIndex]
 
+    val readySelectedCount = customSelectedIndices.count { it in completedIndices }
     val canExport = when (selectedScope) {
         ExportScope.ENTIRE_BOOK -> completedPagesCount > 0
         ExportScope.CURRENT_PAGE_ONLY -> isCurrentPageReady
+        ExportScope.SELECTED_PAGES -> readySelectedCount > 0
+    }
+
+    val buttonSuffix = when (selectedScope) {
+        ExportScope.ENTIRE_BOOK -> if (totalPagesCount > 1) "All $completedPagesCount Pages" else "Page 1"
+        ExportScope.CURRENT_PAGE_ONLY -> "Page $currentPageNumber"
+        ExportScope.SELECTED_PAGES -> {
+            if (customSelectedIndices.isEmpty()) "0 Pages"
+            else PageRangeParser.formatZeroBasedIndicesCompact(customSelectedIndices).replace('_', ' ')
+        }
     }
 
     Column(
@@ -1275,44 +1301,161 @@ private fun ExportOptionsBottomSheet(
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold
         )
-        Text(
-            text = when (selectedScope) {
-                ExportScope.ENTIRE_BOOK ->
-                    "$completedPagesCount of $totalPagesCount pages recognized & ready for full-book export."
-                ExportScope.CURRENT_PAGE_ONLY ->
-                    if (isCurrentPageReady) {
-                        "Exporting Page $currentPageNumber only (ready)."
-                    } else {
-                        "Page $currentPageNumber is still waiting for OCR recognition."
-                    }
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
 
-        if (totalPagesCount > 1) {
-            Text(
-                text = "Pages to Export",
-                style = MaterialTheme.typography.labelLarge
-            )
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                ExportScope.entries.forEachIndexed { idx, scope ->
-                    val label = when (scope) {
-                        ExportScope.ENTIRE_BOOK -> "Entire Book ($completedPagesCount pgs)"
-                        ExportScope.CURRENT_PAGE_ONLY -> "Current Page Only (P.$currentPageNumber)"
-                    }
-                    SegmentedButton(
-                        selected = selectedScope == scope,
-                        onClick = { selectedScope = scope },
-                        shape = SegmentedButtonDefaults.itemShape(idx, ExportScope.entries.size),
-                        icon = {}
-                    ) {
-                        Text(label, style = MaterialTheme.typography.labelMedium)
-                    }
+        // =====================================================================
+        // 1. PAGES TO EXPORT: All Pages | Current Page (1) | Selected Pages (1, 2, N...)
+        // =====================================================================
+        Text(
+            text = "Pages to Export",
+            style = MaterialTheme.typography.labelLarge
+        )
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            ExportScope.entries.forEachIndexed { idx, scope ->
+                val label = when (scope) {
+                    ExportScope.ENTIRE_BOOK -> "All ($completedPagesCount)"
+                    ExportScope.CURRENT_PAGE_ONLY -> "Current (P.$currentPageNumber)"
+                    ExportScope.SELECTED_PAGES -> "Select Pages"
+                }
+                SegmentedButton(
+                    selected = selectedScope == scope,
+                    onClick = { selectedScope = scope },
+                    shape = SegmentedButtonDefaults.itemShape(idx, ExportScope.entries.size),
+                    icon = {}
+                ) {
+                    Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
                 }
             }
         }
 
+        if (selectedScope == ExportScope.SELECTED_PAGES) {
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Tap 1, 2, or more pages (or type e.g. 1, 2 or 1-3):",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Row {
+                            TextButton(
+                                onClick = {
+                                    customSelectedIndices = completedIndices.ifEmpty {
+                                        pages.map { it.pageIndex }.toSet()
+                                    }
+                                    rangeInputText = PageRangeParser
+                                        .formatZeroBasedIndicesCompact(customSelectedIndices)
+                                        .removePrefix("Page_")
+                                        .removePrefix("Pages_")
+                                        .replace('_', ',')
+                                },
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                            ) {
+                                Text("All", style = MaterialTheme.typography.labelSmall)
+                            }
+                            TextButton(
+                                onClick = {
+                                    customSelectedIndices = emptySet()
+                                    rangeInputText = ""
+                                },
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                            ) {
+                                Text("Clear", style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = rangeInputText,
+                        onValueChange = { typed ->
+                            rangeInputText = typed
+                            val parsed = PageRangeParser.parseOneBasedSelection(typed, totalPagesCount.coerceAtLeast(1))
+                            if (parsed.isNotEmpty() || typed.isBlank()) {
+                                customSelectedIndices = parsed
+                            }
+                        },
+                        singleLine = true,
+                        label = { Text("Page numbers / ranges (e.g. 1, 2 or 2-5)") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        contentPadding = PaddingValues(vertical = 2.dp)
+                    ) {
+                        itemsIndexed(pages, key = { _, p -> p.id }) { idx, page ->
+                            val pIdx = page.pageIndex
+                            val isChecked = pIdx in customSelectedIndices
+                            val isReady = pIdx in completedIndices
+                            FilterChip(
+                                selected = isChecked,
+                                onClick = {
+                                    val updated = if (isChecked) {
+                                        customSelectedIndices - pIdx
+                                    } else {
+                                        customSelectedIndices + pIdx
+                                    }
+                                    customSelectedIndices = updated
+                                    rangeInputText = updated.sorted().joinToString(", ") { "${it + 1}" }
+                                },
+                                label = {
+                                    Text(
+                                        text = if (isReady) "P.${idx + 1} ✓" else "P.${idx + 1} …",
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                }
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "${customSelectedIndices.size} page(s) selected ($readySelectedCount OCR-ready).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (readySelectedCount > 0) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.error
+                        }
+                    )
+                }
+            }
+        } else {
+            Text(
+                text = when (selectedScope) {
+                    ExportScope.ENTIRE_BOOK ->
+                        "$completedPagesCount of $totalPagesCount pages recognized & ready for export."
+                    ExportScope.CURRENT_PAGE_ONLY ->
+                        if (isCurrentPageReady) {
+                            "Exporting current Page $currentPageNumber only (ready)."
+                        } else {
+                            "Page $currentPageNumber is still waiting for OCR recognition."
+                        }
+                    ExportScope.SELECTED_PAGES -> ""
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        // =====================================================================
+        // 2. DOCUMENT FILE FORMATS (.DOCX / .PDF)
+        // =====================================================================
+        Text(
+            text = "Document Format",
+            style = MaterialTheme.typography.labelLarge
+        )
         formats.forEachIndexed { idx, fmt ->
             val selected = idx == selectedFormatIndex
             Card(
@@ -1351,19 +1494,13 @@ private fun ExportOptionsBottomSheet(
         }
 
         Button(
-            onClick = { onSaveDownloads(activeFormat, selectedScope) },
+            onClick = { onSaveDownloads(activeFormat, selectedScope, customSelectedIndices) },
             modifier = Modifier.fillMaxWidth(),
             enabled = canExport
         ) {
             Icon(Icons.Default.Download, contentDescription = null)
             Spacer(Modifier.width(8.dp))
-            Text(
-                if (selectedScope == ExportScope.CURRENT_PAGE_ONLY && totalPagesCount > 1) {
-                    "Save Page $currentPageNumber to Downloads/AmharicOCR"
-                } else {
-                    "Save to Downloads/AmharicOCR"
-                }
-            )
+            Text("Save $buttonSuffix to Downloads")
         }
 
         Row(
@@ -1371,23 +1508,17 @@ private fun ExportOptionsBottomSheet(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             FilledTonalButton(
-                onClick = { onShare(activeFormat, selectedScope) },
+                onClick = { onShare(activeFormat, selectedScope, customSelectedIndices) },
                 modifier = Modifier.weight(1f),
                 enabled = canExport
             ) {
                 Icon(Icons.Default.Share, contentDescription = null)
                 Spacer(Modifier.width(6.dp))
-                Text(
-                    if (selectedScope == ExportScope.CURRENT_PAGE_ONLY && totalPagesCount > 1) {
-                        "Share Page $currentPageNumber"
-                    } else {
-                        "Share Sheet"
-                    }
-                )
+                Text("Share ($buttonSuffix)", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
 
             OutlinedButton(
-                onClick = { onSaveCustom(activeFormat, selectedScope) },
+                onClick = { onSaveCustom(activeFormat, selectedScope, customSelectedIndices) },
                 modifier = Modifier.weight(1f),
                 enabled = canExport
             ) {

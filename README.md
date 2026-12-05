@@ -49,9 +49,12 @@ Every font and language model is pre-bundled offline inside both `app/src/main/a
 
 ---
 
-## 3. Export Formats & Page Scope
+## 3. Export Formats & Flexible Page Selection
 
-- **Export Scope:** Choose **Entire Book** or **Current Page Only (`P.<n>`)** directly from the Export bottom sheet—even while remaining pages in a large book are still queued or processing.
+- **Flexible Page Selection (`Pages to Export`):**
+  - **All Pages** — Exports the entire recognized book.
+  - **Current Page (`P.<N>`)** — Exports only the currently viewed single page.
+  - **Select Pages (`1 page, 2 pages, or custom ranges`)** — Tap individual `P.1`, `P.2`, `P.3` filter chips or type any page numbers/ranges (e.g. `1, 2` or `2-5, 8`) to export exact subsets.
 - **Export Formats:**
   1. **Word (`.docx`)** — Editable OOXML document with embedded TrueType fonts, columns, headings, figures, and RTL/LTR BiDi paragraphs.
   2. **Layout-Matched PDF (`.pdf`)** — Clean reconstructed selectable-text PDF with matched fonts and Arabic contextual glyph shaping.

@@ -121,8 +121,65 @@ data class NormalizedPoint(
 }
 
 enum class ExportScope(val label: String) {
-    ENTIRE_BOOK("Entire Book"),
-    CURRENT_PAGE_ONLY("Current Page Only")
+    ENTIRE_BOOK("All Pages"),
+    CURRENT_PAGE_ONLY("Current Page"),
+    SELECTED_PAGES("Selected Pages")
+}
+
+object PageRangeParser {
+    /**
+     * Parses a human page-selection string (1-based, e.g. `"1, 3, 5-8"`) into a sorted
+     * list of 0-based `pageIndex` values clamped to `[0, maxPages - 1]`.
+     */
+    fun parseOneBasedSelection(spec: String, maxPages: Int): Set<Int> {
+        if (maxPages <= 0 || spec.isBlank()) return emptySet()
+        val result = sortedSetOf<Int>()
+        val tokens = spec.split(',', ';', ' ').map { it.trim() }.filter { it.isNotEmpty() }
+        for (tok in tokens) {
+            if ('-' in tok) {
+                val parts = tok.split('-', limit = 2)
+                val startOne = parts[0].trim().toIntOrNull()
+                val endOne = parts[1].trim().toIntOrNull()
+                if (startOne != null && endOne != null) {
+                    val lo = minOf(startOne, endOne).coerceAtLeast(1)
+                    val hi = maxOf(startOne, endOne).coerceAtMost(maxPages)
+                    for (p in lo..hi) {
+                        result.add(p - 1)
+                    }
+                }
+            } else {
+                val single = tok.toIntOrNull()
+                if (single != null && single in 1..maxPages) {
+                    result.add(single - 1)
+                }
+            }
+        }
+        return result
+    }
+
+    /**
+     * Formats a sorted set of 0-based page indices into a compact 1-based label (e.g. `"P.1-2, 5"`).
+     */
+    fun formatZeroBasedIndicesCompact(indices: Collection<Int>): String {
+        val sorted = indices.distinct().sorted()
+        if (sorted.isEmpty()) return "None"
+        if (sorted.size == 1) return "Page_${sorted[0] + 1}"
+        val ranges = mutableListOf<String>()
+        var rangeStart = sorted[0]
+        var prev = sorted[0]
+        for (i in 1 until sorted.size) {
+            val cur = sorted[i]
+            if (cur == prev + 1) {
+                prev = cur
+            } else {
+                ranges.add(if (rangeStart == prev) "${rangeStart + 1}" else "${rangeStart + 1}-${prev + 1}")
+                rangeStart = cur
+                prev = cur
+            }
+        }
+        ranges.add(if (rangeStart == prev) "${rangeStart + 1}" else "${rangeStart + 1}-${prev + 1}")
+        return "Pages_" + ranges.joinToString("_")
+    }
 }
 
 enum class ExportFormat(val extension: String, val mimeType: String, val label: String) {
