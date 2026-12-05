@@ -120,6 +120,11 @@ data class NormalizedPoint(
     fun toPointF(width: Float, height: Float): PointF = PointF(x * width, y * height)
 }
 
+enum class ExportScope(val label: String) {
+    ENTIRE_BOOK("Entire Book"),
+    CURRENT_PAGE_ONLY("Current Page Only")
+}
+
 enum class ExportFormat(val extension: String, val mimeType: String, val label: String) {
     DOCX(
         extension = "docx",

@@ -4,6 +4,8 @@ import com.amharic.ocr.model.AmharicFontFamily
 import com.amharic.ocr.model.BlockRole
 import com.amharic.ocr.model.DetectedFontStyle
 import com.amharic.ocr.model.DocumentTextBlock
+import com.amharic.ocr.model.ExportFormat
+import com.amharic.ocr.model.ExportScope
 import com.amharic.ocr.model.NormalizedRect
 import com.amharic.ocr.model.OcrLanguageMode
 import com.amharic.ocr.model.PageLayoutDocument
@@ -146,5 +148,14 @@ class EthiopicOcrPipelineUnitTest {
         assertTrue(allFamilies.all { it.regularAssetPath.startsWith("fonts/") && it.regularAssetPath.endsWith(".ttf") })
         assertTrue(allFamilies.all { it.boldAssetPath.startsWith("fonts/") && it.boldAssetPath.endsWith(".ttf") })
         assertTrue(allFamilies.all { it.lightAssetPath.startsWith("fonts/") && it.lightAssetPath.endsWith(".ttf") })
+    }
+
+    @Test
+    fun exportScopesAndFormatsCoverEntireBookAndCurrentPageOnly() {
+        assertEquals(listOf(ExportScope.ENTIRE_BOOK, ExportScope.CURRENT_PAGE_ONLY), ExportScope.entries)
+        assertEquals(3, ExportFormat.entries.size)
+        assertEquals("docx", ExportFormat.DOCX.extension)
+        assertEquals("pdf", ExportFormat.PDF_RECONSTRUCTED.extension)
+        assertEquals("pdf", ExportFormat.PDF_SANDWICH_HYBRID.extension)
     }
 }
