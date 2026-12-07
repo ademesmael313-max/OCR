@@ -1,5 +1,6 @@
 package com.amharic.ocr
 
+import com.amharic.ocr.export.DocxBookExporter
 import com.amharic.ocr.model.AmharicFontFamily
 import com.amharic.ocr.model.BlockRole
 import com.amharic.ocr.model.DetectedFontStyle
@@ -169,5 +170,41 @@ class EthiopicOcrPipelineUnitTest {
         assertEquals("docx", ExportFormat.DOCX.extension)
         assertEquals("pdf", ExportFormat.PDF_RECONSTRUCTED.extension)
         assertEquals("pdf", ExportFormat.PDF_SANDWICH_HYBRID.extension)
+    }
+
+    @Test
+    fun docxOdttfFontObfuscationAndMixedScriptRunSegmentationAreSpecCompliant() {
+        // 1. ECMA-376 §17.8.1 ODTTF XOR key reversal & roundtrip de-obfuscation
+        val guid = "{00112233-4455-6677-8899-AABBCCDDEEFF}"
+        val key = DocxBookExporter.guidToOdttfKeyBytes(guid)
+        assertEquals(0xFF.toByte(), key[0])
+        assertEquals(0x00.toByte(), key[15])
+
+        val fakeTtf = ByteArray(64) { i -> (i + 1).toByte() }
+        val out = java.io.ByteArrayOutputStream()
+        DocxBookExporter.writeOdttfObfuscatedFont(java.io.ByteArrayInputStream(fakeTtf), out, key)
+        val obfuscated = out.toByteArray()
+        assertEquals(64, obfuscated.size)
+        // Bytes 32..63 remain untouched; XORing obfuscated again restores original TTF bytes
+        val restored = java.io.ByteArrayOutputStream()
+        DocxBookExporter.writeOdttfObfuscatedFont(java.io.ByteArrayInputStream(obfuscated), restored, key)
+        assertTrue(fakeTtf.contentEquals(restored.toByteArray()))
+
+        // 2. Mixed Arabic + ASCII numbers + English + Amharic run segmentation
+        val runs = DocxBookExporter.segmentLineRunsByScript(
+            line = "عام 2026 Chapter 1 ምዕራፍ ፩",
+            blockPrimaryFont = AmharicFontFamily.AMIRI_ARABIC,
+            blockDominantScript = ScriptType.ARABIC,
+            isParagraphRtl = true
+        )
+        assertEquals(3, runs.size)
+        assertEquals(ScriptType.ARABIC, runs[0].script)
+        assertTrue(runs[0].isRtlRun)
+
+        assertEquals(ScriptType.ENGLISH_LATIN, runs[1].script)
+        assertFalse(runs[1].isRtlRun) // Digits & English inside Arabic paragraph must NOT have <w:rtl/>!
+
+        assertEquals(ScriptType.AMHARIC_GEEZ, runs[2].script)
+        assertFalse(runs[2].isRtlRun)
     }
 }
