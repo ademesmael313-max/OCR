@@ -114,7 +114,7 @@ enum class AmharicFontFamily(
     WALDBA_JIRET(
         displayName = "Waldba Jiret (ዋልድባ ጅረት — Calligraphic Book)",
         primaryScript = ScriptType.AMHARIC_GEEZ,
-        docxFontName = "Waldba Jiret",
+        docxFontName = "ዋልድባ - ጅረት",
         fallbackDocxFont = "Nyala",
         regularAssetPath = "fonts/WaldbaJiret-Regular.ttf",
         boldAssetPath = "fonts/EthiopicWashRa-Bold.ttf",
@@ -138,7 +138,7 @@ enum class AmharicFontFamily(
     WALDBA_WOOKIANOS(
         displayName = "Waldba Wookianos (ውቅያኖስ — Classic Display Serif)",
         primaryScript = ScriptType.AMHARIC_GEEZ,
-        docxFontName = "Waldba Wookianos",
+        docxFontName = "ዋልድባ - ውቂያኖስ",
         fallbackDocxFont = "Nyala",
         regularAssetPath = "fonts/WaldbaWookianos-Regular.ttf",
         boldAssetPath = "fonts/EthiopicWashRa-Bold.ttf",
@@ -150,7 +150,7 @@ enum class AmharicFontFamily(
     WALDBA_TINT(
         displayName = "Waldba Tint (ጥንት — Heritage Press)",
         primaryScript = ScriptType.AMHARIC_GEEZ,
-        docxFontName = "Waldba Tint",
+        docxFontName = "ዋልድባ - ጥንት",
         fallbackDocxFont = "Nyala",
         regularAssetPath = "fonts/WaldbaTint-Regular.ttf",
         boldAssetPath = "fonts/NotoSerifEthiopic-Bold.ttf",
@@ -162,7 +162,7 @@ enum class AmharicFontFamily(
     WALDBA_FANTUWUA(
         displayName = "Waldba Fantuwua (ፋንቱዋ — Artistic Book)",
         primaryScript = ScriptType.AMHARIC_GEEZ,
-        docxFontName = "Waldba Fantuwua",
+        docxFontName = "ዋልድባ - ፋንትዋ",
         fallbackDocxFont = "Nyala",
         regularAssetPath = "fonts/WaldbaFantuwua-Regular.ttf",
         boldAssetPath = "fonts/EthiopicWashRa-Bold.ttf",
@@ -174,7 +174,7 @@ enum class AmharicFontFamily(
     WALDBA_HIWUA(
         displayName = "Waldba Hiwua (ሕይወት/ሂዋ — Rounded Scribal)",
         primaryScript = ScriptType.AMHARIC_GEEZ,
-        docxFontName = "Waldba Hiwua",
+        docxFontName = "ዋልድባ - ህዋእ",
         fallbackDocxFont = "Nyala",
         regularAssetPath = "fonts/WaldbaHiwua-Regular.ttf",
         boldAssetPath = "fonts/NotoSerifEthiopic-Bold.ttf",
@@ -186,7 +186,7 @@ enum class AmharicFontFamily(
     WALDBA_YEBSE(
         displayName = "Waldba Yebse (የብሰ — Compact Print)",
         primaryScript = ScriptType.AMHARIC_GEEZ,
-        docxFontName = "Waldba Yebse",
+        docxFontName = "ዋልድባ - የብሰ",
         fallbackDocxFont = "Nyala",
         regularAssetPath = "fonts/WaldbaYebse-Regular.ttf",
         boldAssetPath = "fonts/NotoSerifEthiopic-Bold.ttf",
@@ -198,7 +198,7 @@ enum class AmharicFontFamily(
     WALDBA_ZELAN(
         displayName = "Waldba Zelan (ዘላን — Modern Geometric)",
         primaryScript = ScriptType.AMHARIC_GEEZ,
-        docxFontName = "Waldba Zelan",
+        docxFontName = "ዋልድባ - ዘላን",
         fallbackDocxFont = "Ebrima",
         regularAssetPath = "fonts/WaldbaZelan-Regular.ttf",
         boldAssetPath = "fonts/NotoSansEthiopic-Bold.ttf",
